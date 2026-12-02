@@ -1,6 +1,6 @@
 /* Caja Frutería Cauca — punto de venta sencillo, funciona sin internet */
 'use strict';
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const UNIDADES = ['pieza', 'kg', 'manojo', 'paquete'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -91,12 +91,20 @@ async function guardarArchivo(wb, nombre) {
 }
 
 /* ---------------- Pestañas ---------------- */
+let adminOk = false;
+function mostrarTab(tab) {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x.dataset.tab === tab));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + tab));
+  if (tab === 'vender') adminOk = false; // al regresar a vender se vuelve a bloquear
+  if (tab === 'ventas') renderVentas();
+  if (tab === 'catalogo') renderCatalogo();
+  if (tab === 'ajustes') renderAjustes();
+}
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + b.dataset.tab));
-  if (b.dataset.tab === 'ventas') renderVentas();
-  if (b.dataset.tab === 'catalogo') renderCatalogo();
-  if (b.dataset.tab === 'ajustes') renderAjustes();
+  const tab = b.dataset.tab;
+  const protegida = window.ADMIN_HASH && (window.PROTEGIDAS || []).includes(tab);
+  if (protegida && !adminOk) return pedirClave(() => { adminOk = true; mostrarTab(tab); });
+  mostrarTab(tab);
 });
 
 /* ================= VENDER ================= */
@@ -639,20 +647,43 @@ $('#btnCatOriginal').onclick = () => confirmar('¿Volver al catálogo original? 
 
 /* ================= PIN ================= */
 async function sha(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('cauca:' + t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
-function candado() {
-  if (!window.PIN_HASH || LS.get('pos_pin_ok', '') === window.PIN_HASH) return;
-  let v = ''; const c = $('#candado'); c.classList.remove('hidden');
+function teclaPin(onCompleto) {
+  let v = '';
+  $('#pinTec').style.display = '';
   $('#pinTec').innerHTML = ['1','2','3','4','5','6','7','8','9','','0','⌫'].map(k => `<button data-k="${k}" ${k ? '' : 'disabled style="visibility:hidden"'}>${k}</button>`).join('');
   const pintar = () => $('#pinVis').textContent = '•'.repeat(v.length) || ' ';
   pintar();
   $('#pinTec').onclick = async e => {
     const k = e.target.dataset.k; if (k === undefined || k === '') return;
     v = k === '⌫' ? v.slice(0, -1) : v + k; pintar();
-    if (v.length >= 4 && await sha(v) === window.PIN_HASH) { LS.set('pos_pin_ok', window.PIN_HASH); c.classList.add('hidden'); }
-    else if (v.length >= 8) { v = ''; pintar(); toast('PIN incorrecto'); }
+    if (await onCompleto(v)) return;
+    if (v.length >= 10) { v = ''; pintar(); toast('Clave incorrecta'); }
   };
 }
+// PIN de la caja: se pide una vez por equipo
+function candado() {
+  if (!window.PIN_HASH || LS.get('pos_pin_ok', '') === window.PIN_HASH) return;
+  const c = $('#candado'); c.classList.remove('hidden');
+  $('#candadoTxt').textContent = 'Escribe el PIN de la caja';
+  $('#pinCancel').style.display = 'none';
+  teclaPin(async v => {
+    if (v.length >= 4 && await sha(v) === window.PIN_HASH) { LS.set('pos_pin_ok', window.PIN_HASH); c.classList.add('hidden'); return true; }
+    return false;
+  });
+}
+// Clave de administración: se pide cada vez que se entra a una sección protegida
+function pedirClave(onOk) {
+  const c = $('#candado'); c.classList.remove('hidden');
+  $('#candadoTxt').textContent = '🔒 Clave de administración';
+  $('#pinCancel').style.display = '';
+  $('#pinCancel').onclick = () => c.classList.add('hidden');
+  teclaPin(async v => {
+    if (v.length >= 4 && await sha('admin:' + v) === window.ADMIN_HASH) { c.classList.add('hidden'); onOk(); return true; }
+    return false;
+  });
+}
 candado();
+$('#btnBloquear').onclick = () => mostrarTab('vender');
 
 /* ================= INICIO ================= */
 (async function init() {
