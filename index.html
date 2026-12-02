@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Caja · Frutería Cauca</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Caja Cauca">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#2e7d32">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">🍉 <span id="nombreTienda">Frutería Cauca</span></div>
+  <nav class="tabs">
+    <button data-tab="vender" class="active">🛒 Vender</button>
+    <button data-tab="ventas">📊 Ventas</button>
+    <button data-tab="catalogo">📋 Catálogo</button>
+    <button data-tab="ajustes">⚙️ Ajustes</button>
+  </nav>
+</header>
+
+<!-- ============ VENDER ============ -->
+<main id="tab-vender" class="tab active">
+  <section class="productos">
+    <div class="buscador">
+      <input id="buscar" type="search" placeholder="🔍 Buscar producto…" autocomplete="off">
+      <button id="btnLibre" class="btn sec">➕ No está en lista</button>
+    </div>
+    <div id="cats" class="cats"></div>
+    <div id="grid" class="grid"></div>
+  </section>
+  <aside class="carrito" id="carrito">
+    <div class="carrito-head">
+      <h2>Venta actual</h2>
+      <button id="btnVaciar" class="btn link">Vaciar</button>
+    </div>
+    <div id="lineas" class="lineas"></div>
+    <div class="total-box">
+      <div class="total-row"><span>TOTAL</span><span id="total">$0.00</span></div>
+      <button id="btnCobrar" class="btn big ok" disabled>💵 COBRAR</button>
+    </div>
+  </aside>
+  <div class="barra-movil" id="barraMovil">
+    <button id="btnVerCarrito" class="btn sec">🛒 <span id="nArt">0</span> art.</button>
+    <span class="tm" id="totalMovil">$0.00</span>
+    <button id="btnCobrarMovil" class="btn ok" disabled>COBRAR</button>
+  </div>
+</main>
+
+<!-- ============ VENTAS ============ -->
+<main id="tab-ventas" class="tab">
+  <div class="panel">
+    <div class="fila-acciones">
+      <label>Día: <input type="date" id="fechaVentas"></label>
+      <button id="btnExcelDia" class="btn ok">⬇️ Excel del día</button>
+      <button id="btnExcelTodo" class="btn sec">⬇️ Excel de todas las ventas</button>
+    </div>
+    <div id="resumen" class="resumen"></div>
+    <div id="listaVentas"></div>
+  </div>
+</main>
+
+<!-- ============ CATÁLOGO ============ -->
+<main id="tab-catalogo" class="tab">
+  <div class="panel">
+    <div class="fila-acciones">
+      <input id="buscarCat" type="search" placeholder="🔍 Buscar en catálogo…">
+      <button id="btnNuevoProd" class="btn ok">➕ Agregar producto</button>
+      <button id="btnCargarExcel" class="btn sec">📥 Cargar Excel</button>
+      <button id="btnPlantilla" class="btn sec">📄 Plantilla Excel</button>
+      <button id="btnExportCat" class="btn sec">⬇️ Catálogo en Excel</button>
+      <input type="file" id="fileExcel" accept=".xlsx,.xls,.csv" hidden>
+    </div>
+    <p class="ayuda">Para cambiar un precio, escríbelo en la casilla y se guarda solo. Toca ✏️ para cambiar nombre, categoría o unidad.</p>
+    <div id="tablaCat"></div>
+  </div>
+</main>
+
+<!-- ============ AJUSTES ============ -->
+<main id="tab-ajustes" class="tab">
+  <div class="panel ajustes">
+    <h3>Tipo de cambio del dólar</h3>
+    <label>1 dólar = $ <input type="number" id="ajTC" step="0.01" min="0" inputmode="decimal"> pesos</label>
+    <h3>Nombres de las apps de tarjeta</h3>
+    <label>App 1: <input id="ajApp1" type="text"></label>
+    <label>App 2: <input id="ajApp2" type="text"></label>
+    <h3>Ticket por WhatsApp</h3>
+    <label>Nombre en el ticket: <input id="ajNombre" type="text"></label>
+    <label>Mensaje al final del ticket: <input id="ajPie" type="text"></label>
+    <button id="btnGuardarAj" class="btn ok">💾 Guardar ajustes</button>
+    <h3>Respaldo</h3>
+    <p class="ayuda">Todo se guarda en este equipo. Descarga un respaldo de vez en cuando por si se borra el navegador.</p>
+    <div class="fila-acciones">
+      <button id="btnRespaldo" class="btn sec">⬇️ Descargar respaldo</button>
+      <button id="btnRestaurar" class="btn sec">📥 Restaurar respaldo</button>
+      <input type="file" id="fileRespaldo" accept=".json" hidden>
+    </div>
+    <h3>Catálogo original</h3>
+    <button id="btnCatOriginal" class="btn danger">↩️ Volver al catálogo original</button>
+    <p class="ayuda" id="version"></p>
+  </div>
+</main>
+
+<div id="modal" class="modal hidden"><div class="modal-box" id="modalBox"></div></div>
+<div id="candado" class="candado hidden"><div class="modal-box"><h2>🔒 Caja Frutería Cauca</h2><div class="sub">Escribe el PIN</div><div class="monto" id="pinVis"></div><div class="teclado" id="pinTec"></div></div></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="xlsx.min.js"></script>
+<script src="config.js"></script>
+<script src="catalogo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
