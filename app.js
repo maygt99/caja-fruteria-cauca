@@ -1,6 +1,6 @@
 /* Caja Frutería Cauca — punto de venta sencillo, funciona sin internet */
 'use strict';
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const UNIDADES = ['pieza', 'kg', 'manojo', 'paquete'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -245,8 +245,8 @@ window.productoLibre = function productoLibre() {
     <label>Nombre</label><input type="text" id="lNom" value="${esc(q)}" placeholder="Ej. Cilantro">
     <label>Precio</label><input type="number" id="lPre" inputmode="decimal" min="0" step="0.5">
     <label>Cantidad</label><input type="number" id="lCant" inputmode="decimal" min="1" step="1" value="1">
-    <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="lGuardar" style="width:auto" checked> Guardarlo también en el catálogo</label>
-    <div id="lExtra">
+    <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="lGuardar" style="width:auto"> Guardarlo también en el catálogo (pide clave)</label>
+    <div id="lExtra" style="display:none">
       <label>Categoría</label><input type="text" id="lCat" list="dlCats" value="Otros">
       <datalist id="dlCats">${categorias().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
       <label>Se vende por</label><select id="lUni">${UNIDADES.map(u => `<option>${u}</option>`).join('')}</select>
@@ -257,15 +257,21 @@ window.productoLibre = function productoLibre() {
   $('#lOk').onclick = () => {
     const nom = $('#lNom').value.trim(), pre = r2(parseFloat($('#lPre').value)), cant = parseFloat($('#lCant').value) || 1;
     if (!nom || !(pre > 0)) return toast('Escribe nombre y precio');
-    let p = { id: 'tmp' + Date.now(), nombre: nom, categoria: 'Otros', unidad: 'pieza', precio: pre };
-    if ($('#lGuardar').checked) {
-      const ya = catalogo.find(x => norm(x.nombre) === norm(nom));
-      if (ya) { ya.precio = pre; p = ya; }
-      else { p = { id: nuevoId(), nombre: nom, categoria: $('#lCat').value.trim() || 'Otros', unidad: $('#lUni').value, precio: pre }; catalogo.push(p); }
-      guardarCatalogo(); renderCats(); renderGrid();
-    }
-    cerrarModal();
-    if (p.unidad === 'kg') pedirImporte(p); else agregar(p, cant);
+    const cat = $('#lCat').value.trim() || 'Otros', uni = $('#lUni').value, guardar = $('#lGuardar').checked;
+    const seguir = () => {
+      let p = { id: 'tmp' + Date.now(), nombre: nom, categoria: 'Otros', unidad: 'pieza', precio: pre };
+      if (guardar) {
+        const ya = catalogo.find(x => norm(x.nombre) === norm(nom));
+        if (ya) { ya.precio = pre; p = ya; }
+        else { p = { id: nuevoId(), nombre: nom, categoria: cat, unidad: uni, precio: pre }; catalogo.push(p); }
+        guardarCatalogo(); renderCats(); renderGrid();
+      }
+      cerrarModal();
+      if (p.unidad === 'kg') pedirImporte(p); else agregar(p, cant);
+    };
+    // Guardar en el catálogo es cambiar el catálogo: pide la clave de administración
+    if (guardar && window.ADMIN_HASH && (window.PROTEGIDAS || []).includes('catalogo')) pedirClave(seguir);
+    else seguir();
   };
 };
 $('#btnLibre').onclick = window.productoLibre;
