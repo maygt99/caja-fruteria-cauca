@@ -1,6 +1,6 @@
 /* Caja Frutería Cauca — punto de venta sencillo, funciona sin internet */
 'use strict';
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const UNIDADES = ['pieza', 'kg', 'manojo', 'paquete'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -8,7 +8,11 @@ const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
 const money = n => '$' + r2(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const hoyStr = (d = new Date()) => d.toLocaleDateString('en-CA'); // AAAA-MM-DD local
 // Precio con margen sobre la venta: Precio = Costo ÷ (1 − margen). Ej. costo $20 y 20% → $25.
-const precioConMargen = (costo, m) => r2(costo / (1 - m / 100));
+// Se redondea hacia arriba según Ajustes (1 = peso entero, 0.5 = 50 centavos, 0 = sin redondeo).
+const precioConMargen = (costo, m) => {
+  const exacto = costo / (1 - m / 100), paso = parseFloat(ajustes.redondeo) || 0;
+  return paso > 0 ? r2(Math.ceil(r2(exacto) / paso - 1e-9) * paso) : r2(exacto);
+};
 const margenDe = (costo, precio) => precio > 0 ? r2((precio - costo) / precio * 100) : 0;
 const tieneCosto = p => p && p.costo !== undefined && p.costo !== null && p.costo !== '';
 const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -20,7 +24,7 @@ const LS = {
 };
 let catalogo = LS.get('pos_catalogo', null);
 if (!catalogo) { catalogo = JSON.parse(JSON.stringify(window.CATALOGO_INICIAL)); LS.set('pos_catalogo', catalogo); }
-const AJ_DEF = { tc: '', app1: 'Tarjeta App 1', app2: 'Tarjeta App 2', nombre: 'Frutería Cauca', pie: '¡Gracias por su compra!' };
+const AJ_DEF = { tc: '', app1: 'Tarjeta App 1', app2: 'Tarjeta App 2', nombre: 'Frutería Cauca', pie: '¡Gracias por su compra!', redondeo: '1' };
 let ajustes = Object.assign({}, AJ_DEF, LS.get('pos_ajustes', {}));
 const guardarCatalogo = () => LS.set('pos_catalogo', catalogo);
 
@@ -671,7 +675,7 @@ $('#fileExcel').onchange = async e => {
       if (marTxt !== '' && (cosTxt === '' || !(mar >= 0 && mar < 100))) { errores.push(`Fila ${idx + 2}: margen no válido (necesita costo y debe ser de 0 a 99)`); return; }
       if (cosTxt !== '' && marTxt !== '') preTxt = String(precioConMargen(cos, mar));
       const pre = r2(parseFloat(preTxt));
-      const extra = cosTxt === '' ? {} : { costo: cos, margen: margenDe(cos, pre) };
+      const extra = cosTxt === '' ? {} : { costo: cos, margen: marTxt !== '' ? mar : margenDe(cos, pre) };
       const cat = String(r['categoria'] ?? '').trim();
       let uni = norm(r['unidad'] ?? '');
       if (!nom && !preTxt && !cosTxt) return;
@@ -694,11 +698,11 @@ window.cerrarModal = cerrarModal;
 /* ================= AJUSTES ================= */
 function renderAjustes() {
   $('#ajTC').value = ajustes.tc; $('#ajApp1').value = ajustes.app1; $('#ajApp2').value = ajustes.app2;
-  $('#ajNombre').value = ajustes.nombre; $('#ajPie').value = ajustes.pie;
+  $('#ajNombre').value = ajustes.nombre; $('#ajPie').value = ajustes.pie; $('#ajRed').value = ajustes.redondeo;
   $('#version').textContent = 'Versión ' + VERSION;
 }
 $('#btnGuardarAj').onclick = () => {
-  ajustes = { tc: $('#ajTC').value, app1: $('#ajApp1').value.trim() || AJ_DEF.app1, app2: $('#ajApp2').value.trim() || AJ_DEF.app2, nombre: $('#ajNombre').value.trim() || AJ_DEF.nombre, pie: $('#ajPie').value.trim() };
+  ajustes = { tc: $('#ajTC').value, app1: $('#ajApp1').value.trim() || AJ_DEF.app1, app2: $('#ajApp2').value.trim() || AJ_DEF.app2, nombre: $('#ajNombre').value.trim() || AJ_DEF.nombre, pie: $('#ajPie').value.trim(), redondeo: $('#ajRed').value };
   LS.set('pos_ajustes', ajustes); $('#nombreTienda').textContent = ajustes.nombre; toast('Ajustes guardados');
 };
 $('#btnRespaldo').onclick = () => {
