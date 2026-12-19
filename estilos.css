@@ -1,14 +1,14 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{
-  --osc:#0d331e;      /* verde oscuro del logo */
+  --osc:#1b5e20;      /* verde oscuro del logo */
   --osc2:#14472a;
-  --verde:#2f7d1e;    /* verde de "CAUCA" */
-  --verde-cl:#5aa832;
-  --verde-bg:#eef6e8;
-  --rojo:#b8141c;     /* rojo de "FRUTERÍA & ABARROTES" */
-  --naranja:#f4a11a;  /* línea naranja */
-  --naranja-osc:#d9850a;
-  --fondo:#f5f6f1;
+  --verde:#2e9e3f;    /* verde de "CAUCA" */
+  --verde-cl:#66bb6a;
+  --verde-bg:#e8f7e9;
+  --rojo:#d32f2f;     /* rojo de "FRUTERÍA & ABARROTES" */
+  --naranja:#ff8f00;  /* línea naranja */
+  --naranja-osc:#e65100;
+  --fondo:#fffaf0;
   --borde:#e1e4dc;
   --texto:#1c2a20;
   --suave:#6b776e;
@@ -165,3 +165,16 @@ tr.cancelada td{color:#aaa;text-decoration:line-through}
   .barra-movil{display:flex;position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--borde);padding:10px;padding-bottom:max(10px,env(safe-area-inset-bottom));gap:10px;align-items:center;z-index:10;box-shadow:0 -4px 14px rgba(13,51,30,.08)}
   .barra-movil .tm{flex:1;text-align:center;font-size:24px;font-weight:800;color:var(--osc)}
 }
+
+/* Propuesta A: Mercado fresco */
+.top{background:#fff;color:var(--osc);border-bottom:4px solid var(--naranja)}
+.tabs{background:#f1f8e9}.tabs button{color:#2e7d32}.tabs button.active{background:var(--verde);color:#fff}
+#btnCobrar,#btnCobrarMovil{background:linear-gradient(90deg,#ff8f00,#ffb300);color:#fff}
+.total-box{background:#fff8e1}
+.candado{background:#0d331e}
+.card.costo{border-top:4px solid var(--naranja)}
+.card.ganancia{background:var(--verde);color:#fff;border-color:var(--verde)}.card.ganancia .k{color:#e8f5e9}
+.card.aviso-card{background:#fff7e8;border-color:#f6cf86}
+.tabla-cat td input.precio{width:84px}.tabla-cat td input.corto{width:64px}.tabla-cat td input.fuerte{border-color:var(--verde-cl);color:var(--verde)}
+.tabla-cat td.ganas{color:var(--verde);font-weight:700;white-space:nowrap}
+.tres{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}

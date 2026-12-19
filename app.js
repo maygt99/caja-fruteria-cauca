@@ -1,12 +1,16 @@
 /* Caja Frutería Cauca — punto de venta sencillo, funciona sin internet */
 'use strict';
-const VERSION = '1.1.1';
+const VERSION = '1.2.0';
 const UNIDADES = ['pieza', 'kg', 'manojo', 'paquete'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
 const money = n => '$' + r2(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const hoyStr = (d = new Date()) => d.toLocaleDateString('en-CA'); // AAAA-MM-DD local
+// Precio con margen sobre la venta: Precio = Costo ÷ (1 − margen). Ej. costo $20 y 20% → $25.
+const precioConMargen = (costo, m) => r2(costo / (1 - m / 100));
+const margenDe = (costo, precio) => precio > 0 ? r2((precio - costo) / precio * 100) : 0;
+const tieneCosto = p => p && p.costo !== undefined && p.costo !== null && p.costo !== '';
 const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 
 /* ---------------- Almacenamiento ---------------- */
@@ -118,13 +122,15 @@ function renderCats() {
 }
 $('#cats').onclick = e => { const b = e.target.closest('button'); if (!b) return; catActiva = b.dataset.c; renderCats(); renderGrid(); };
 
+const COLORES_CAT = ['#e8f5e9', '#fff3e0', '#fce4ec', '#fffde7', '#e3f2fd', '#f3e5f5', '#e0f7fa', '#fbe9e7'];
+function colorCat(c) { const i = categorias().indexOf(c); return COLORES_CAT[(i < 0 ? 0 : i) % COLORES_CAT.length]; }
 function renderGrid() {
   const q = norm($('#buscar').value);
   let lista = catalogo;
   if (q) lista = lista.filter(p => q.split(/\s+/).every(w => norm(p.nombre).includes(w) || norm(p.categoria).includes(w)));
   else if (catActiva !== 'Todos') lista = lista.filter(p => p.categoria === catActiva);
   $('#grid').innerHTML = lista.length ? lista.map(p => `
-    <button class="prod ${p.unidad === 'kg' ? 'kg' : ''}" data-id="${esc(p.id)}">
+    <button class="prod ${p.unidad === 'kg' ? 'kg' : ''}" data-id="${esc(p.id)}" style="background:${colorCat(p.categoria)}">
       <span class="n">${esc(p.nombre)}</span>
       <span class="p">${money(p.precio)}/${unidadTxt(p.unidad)}</span>
     </button>`).join('') : `<div class="vacio">No encontré ese producto.<br><br><button class="btn sec" onclick="productoLibre()">➕ Venderlo como producto no listado</button></div>`;
@@ -139,7 +145,7 @@ $('#grid').onclick = e => {
 function agregar(p, cant) {
   const l = carrito.find(x => x.pid === p.id && !x.porImporte && x.precio === p.precio);
   if (l) { l.cantidad += cant; l.importe = r2(l.cantidad * l.precio); }
-  else carrito.push({ pid: p.id, nombre: p.nombre, categoria: p.categoria, unidad: p.unidad, cantidad: cant, precio: p.precio, importe: r2(cant * p.precio), porImporte: false });
+  else carrito.push({ pid: p.id, nombre: p.nombre, categoria: p.categoria, unidad: p.unidad, cantidad: cant, precio: p.precio, costo: tieneCosto(p) ? +p.costo : null, importe: r2(cant * p.precio), porImporte: false });
   renderCarrito();
   if ($('#buscar').value) { $('#buscar').value = ''; renderGrid(); }
   toast('✔ ' + p.nombre, 900);
@@ -184,7 +190,7 @@ function pedirImporte(p, lineaExistente) {
     const n = r2(parseFloat(val));
     if (!(n > 0)) return toast('Escribe el importe en pesos');
     if (lineaExistente) { lineaExistente.importe = n; lineaExistente.cantidad = p.precio ? n / p.precio : 0; }
-    else carrito.push({ pid: p.id, nombre: p.nombre, categoria: p.categoria, unidad: 'kg', cantidad: p.precio ? n / p.precio : 0, precio: p.precio, importe: n, porImporte: true });
+    else carrito.push({ pid: p.id, nombre: p.nombre, categoria: p.categoria, unidad: 'kg', cantidad: p.precio ? n / p.precio : 0, precio: p.precio, costo: tieneCosto(p) ? +p.costo : null, importe: n, porImporte: true });
     cerrarModal(); renderCarrito();
     if ($('#buscar').value) { $('#buscar').value = ''; renderGrid(); }
   };
@@ -414,8 +420,10 @@ $('#fechaVentas').onchange = renderVentas;
 function resumenDe(lista) {
   const act = lista.filter(v => !v.cancelada);
   const r = { n: act.length, total: 0, efectivo: 0, cambio: 0, usd: 0, usdPesos: 0, transferencia: 0, app1: 0, app2: 0, canceladas: lista.length - act.length };
+  r.costo = 0; r.conCosto = 0; r.sinCosto = 0;
   act.forEach(v => {
     r.total += v.total; r.cambio += v.cambio;
+    v.items.forEach(i => { const c = costoItem(i); if (c === null) r.sinCosto += i.importe; else { r.costo += c; r.conCosto += i.importe; } });
     v.pagos.forEach(p => {
       if (p.metodo === 'dolares') { r.usd += p.usd; r.usdPesos += p.monto; }
       else r[p.metodo] += p.monto;
@@ -423,14 +431,20 @@ function resumenDe(lista) {
   });
   for (const k in r) if (typeof r[k] === 'number') r[k] = r2(r[k]);
   r.efectivoNeto = r2(r.efectivo - r.cambio);
+  r.ganancia = r2(r.conCosto - r.costo);
+  r.margen = r.conCosto > 0 ? r2(r.ganancia / r.conCosto * 100) : 0;
   return r;
 }
+function costoItem(i) { return (i.costo === undefined || i.costo === null) ? null : r2(i.cantidad * i.costo); }
 function renderVentas() {
   const f = $('#fechaVentas').value || hoyStr();
   const lista = ventas.filter(v => v.fecha === f).sort((a, b) => b.ts - a.ts);
   const r = resumenDe(lista);
   $('#resumen').innerHTML = `
     <div class="card total"><div class="k">Total vendido</div><div class="v">${money(r.total)}</div></div>
+    <div class="card costo"><div class="k">Costo de lo vendido</div><div class="v">${money(r.costo)}</div></div>
+    <div class="card ganancia"><div class="k">Ganancia</div><div class="v">${money(r.ganancia)}</div><div class="k">${r.margen}% de las ventas</div></div>
+    ${r.sinCosto > 0 ? `<div class="card aviso-card"><div class="k">Vendido sin costo registrado</div><div class="v">${money(r.sinCosto)}</div><div class="k">No entra en costo ni ganancia</div></div>` : ''}
     <div class="card"><div class="k">Ventas</div><div class="v">${r.n}</div></div>
     <div class="card"><div class="k">Efectivo en caja (ya restado el cambio)</div><div class="v">${money(r.efectivoNeto)}</div></div>
     <div class="card"><div class="k">Dólares</div><div class="v">US$${r.usd}</div><div class="k">= ${money(r.usdPesos)}</div></div>
@@ -471,7 +485,7 @@ function libroVentas(lista, titulo) {
   lista.forEach(v => (porDia[v.fecha] = porDia[v.fecha] || []).push(v));
   const resumen = Object.keys(porDia).sort().map(f => {
     const r = resumenDe(porDia[f]);
-    return { 'Fecha': f, 'Núm. ventas': r.n, 'Total vendido': r.total, 'Efectivo recibido': r.efectivo, 'Cambio entregado': r.cambio, 'Efectivo en caja (neto)': r.efectivoNeto,
+    return { 'Fecha': f, 'Núm. ventas': r.n, 'Total vendido': r.total, 'Costo de lo vendido': r.costo, 'Ganancia': r.ganancia, 'Margen %': r.margen, 'Vendido sin costo registrado': r.sinCosto, 'Efectivo recibido': r.efectivo, 'Cambio entregado': r.cambio, 'Efectivo en caja (neto)': r.efectivoNeto,
       'Dólares (USD)': r.usd, 'Dólares en pesos': r.usdPesos, 'Transferencia': r.transferencia, [ajustes.app1]: r.app1, [ajustes.app2]: r.app2, 'Ventas canceladas': r.canceladas };
   });
   const hojaVentas = lista.slice().sort((a, b) => a.ts - b.ts).map(v => {
@@ -483,25 +497,26 @@ function libroVentas(lista, titulo) {
   const detalle = [];
   lista.slice().sort((a, b) => a.ts - b.ts).forEach(v => v.items.forEach(i => detalle.push({
     'Folio': v.folio, 'Fecha': v.fecha, 'Hora': v.hora, 'Producto': i.nombre, 'Categoría': i.categoria, 'Cantidad': i.cantidad, 'Unidad': i.unidad,
-    'Precio': i.precio, 'Importe': i.importe, 'Estado': v.cancelada ? 'CANCELADA' : 'OK' })));
+    'Precio': i.precio, 'Importe': i.importe, 'Costo unitario': i.costo ?? '', 'Costo total': costoItem(i) ?? '', 'Ganancia': costoItem(i) === null ? '' : r2(i.importe - costoItem(i)), 'Estado': v.cancelada ? 'CANCELADA' : 'OK' })));
   const agg = {};
   lista.filter(v => !v.cancelada).forEach(v => v.items.forEach(i => {
-    const a = agg[i.nombre] = agg[i.nombre] || { 'Producto': i.nombre, 'Categoría': i.categoria, 'Cantidad': 0, 'Unidad': i.unidad, 'Importe': 0 };
+    const a = agg[i.nombre] = agg[i.nombre] || { 'Producto': i.nombre, 'Categoría': i.categoria, 'Cantidad': 0, 'Unidad': i.unidad, 'Importe': 0, 'Costo': 0, 'Ganancia': 0, 'Sin costo': 0 };
     a['Cantidad'] = Math.round((a['Cantidad'] + i.cantidad) * 1000) / 1000; a['Importe'] = r2(a['Importe'] + i.importe);
+    const c = costoItem(i); if (c === null) a['Sin costo'] = r2(a['Sin costo'] + i.importe); else { a['Costo'] = r2(a['Costo'] + c); a['Ganancia'] = r2(a['Ganancia'] + i.importe - c); }
   }));
   const porProd = Object.values(agg).sort((a, b) => b['Importe'] - a['Importe']);
   const hoja = (rows, cols) => { const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{}]); ws['!cols'] = cols.map(w => ({ wch: w })); return ws; };
-  XLSX.utils.book_append_sheet(wb, hoja(resumen, [12, 11, 14, 16, 15, 20, 13, 15, 14, 15, 15, 15]), 'Resumen');
+  XLSX.utils.book_append_sheet(wb, hoja(resumen, [12, 11, 14, 16, 12, 10, 18, 16, 15, 20, 13, 15, 14, 15, 15, 15]), 'Corte de caja');
   XLSX.utils.book_append_sheet(wb, hoja(hojaVentas, [7, 12, 8, 60, 11, 11, 12, 14, 12, 13, 14, 14, 10, 11]), 'Ventas');
-  XLSX.utils.book_append_sheet(wb, hoja(porProd, [40, 22, 10, 9, 12]), 'Por producto');
-  XLSX.utils.book_append_sheet(wb, hoja(detalle, [7, 12, 8, 40, 22, 10, 9, 10, 11, 11]), 'Detalle');
+  XLSX.utils.book_append_sheet(wb, hoja(porProd, [40, 22, 10, 9, 12, 12, 12, 12]), 'Por producto');
+  XLSX.utils.book_append_sheet(wb, hoja(detalle, [7, 12, 8, 40, 22, 10, 9, 10, 11, 13, 12, 11, 11]), 'Detalle');
   return wb;
 }
 $('#btnExcelDia').onclick = () => {
   const f = $('#fechaVentas').value || hoyStr();
   const lista = ventas.filter(v => v.fecha === f);
   if (!lista.length) return toast('No hay ventas ese día');
-  guardarArchivo(libroVentas(lista), `Ventas_${f}.xlsx`);
+  guardarArchivo(libroVentas(lista), `Corte_de_caja_${f}.xlsx`);
 };
 $('#btnExcelTodo').onclick = () => {
   if (!ventas.length) return toast('Todavía no hay ventas');
@@ -512,36 +527,84 @@ $('#btnExcelTodo').onclick = () => {
 $('#buscarCat').addEventListener('input', renderCatalogo);
 function renderCatalogo() {
   const q = norm($('#buscarCat').value);
-  const lista = catalogo.map((p, i) => ({ p, i })).filter(({ p }) => !q || q.split(/\s+/).every(w => norm(p.nombre).includes(w) || norm(p.categoria).includes(w)));
-  $('#tablaCat').innerHTML = `<p class="ayuda">${catalogo.length} productos en el catálogo${q ? ` · ${lista.length} encontrados` : ''}</p>
-  <table><thead><tr><th>Producto</th><th>Categoría</th><th>Unidad</th><th class="num">Precio</th><th></th></tr></thead><tbody>
-  ${lista.map(({ p }) => `<tr><td>${esc(p.nombre)}</td><td>${esc(p.categoria)}</td><td>${esc(p.unidad)}</td>
-    <td class="num"><input class="precio" type="number" inputmode="decimal" min="0" step="0.5" data-pid="${esc(p.id)}" value="${p.precio}"></td>
-    <td><button class="icon-btn" data-editar="${esc(p.id)}">✏️</button></td></tr>`).join('')}
+  const lista = catalogo.filter(p => !q || q.split(/\s+/).every(w => norm(p.nombre).includes(w) || norm(p.categoria).includes(w)));
+  const sinCosto = catalogo.filter(p => !tieneCosto(p)).length;
+  $('#tablaCat').innerHTML = `<p class="ayuda">${catalogo.length} productos${q ? ` · ${lista.length} encontrados` : ''}${sinCosto ? ` · <b>${sinCosto} sin costo registrado</b>` : ''}.
+    Escribe el <b>costo</b> y el <b>margen %</b> y el precio de venta se calcula solo con la fórmula <b>Precio = Costo ÷ (1 − margen)</b>. Ejemplo: costo $20 con 20% de margen → precio $25 (ganas $5, que es el 20% del precio). Si cambias el precio a mano, se recalcula el margen.</p>
+  <table class="tabla-cat"><thead><tr><th>Producto</th><th>Categoría</th><th>Unidad</th><th class="num">Costo</th><th class="num">Margen %</th><th class="num">Precio venta</th><th class="num">Ganas</th><th></th></tr></thead><tbody>
+  ${lista.map(p => filaCat(p)).join('')}
   </tbody></table>`;
+}
+function filaCat(p) {
+  const g = tieneCosto(p) ? money(p.precio - p.costo) : '—';
+  return `<tr data-row="${esc(p.id)}"><td>${esc(p.nombre)}</td><td>${esc(p.categoria)}</td><td>${esc(p.unidad)}</td>
+    <td class="num"><input class="precio" type="number" inputmode="decimal" min="0" step="0.5" data-pid="${esc(p.id)}" data-f="costo" value="${tieneCosto(p) ? p.costo : ''}" placeholder="—"></td>
+    <td class="num"><input class="precio corto" type="number" inputmode="decimal" min="0" max="99" step="1" data-pid="${esc(p.id)}" data-f="margen" value="${tieneCosto(p) && p.margen !== undefined ? p.margen : ''}" placeholder="—"></td>
+    <td class="num"><input class="precio fuerte" type="number" inputmode="decimal" min="0" step="0.5" data-pid="${esc(p.id)}" data-f="precio" value="${p.precio}"></td>
+    <td class="num ganas">${g}</td>
+    <td><button class="icon-btn" data-editar="${esc(p.id)}">✏️</button></td></tr>`;
+}
+// Aplica un cambio de costo, margen o precio y recalcula lo demás. Regresa un mensaje de error o ''.
+function aplicarCambio(p, campo, txt) {
+  const vacio = String(txt).trim() === '';
+  const v = r2(parseFloat(txt));
+  if (campo === 'costo') {
+    if (vacio) { delete p.costo; delete p.margen; return ''; }
+    if (!(v >= 0)) return 'Costo no válido';
+    p.costo = v;
+    if (p.margen !== undefined && p.margen !== '') p.precio = precioConMargen(v, p.margen); else p.margen = margenDe(v, p.precio);
+  } else if (campo === 'margen') {
+    if (!tieneCosto(p)) return 'Primero escribe el costo';
+    if (vacio) { p.margen = margenDe(p.costo, p.precio); return ''; }
+    if (!(v >= 0 && v < 100)) return 'El margen debe ser de 0 a 99%';
+    p.margen = v; p.precio = precioConMargen(p.costo, v);
+  } else {
+    if (vacio || !(v >= 0)) return 'Precio no válido';
+    p.precio = v; if (tieneCosto(p)) p.margen = margenDe(p.costo, v);
+  }
+  return '';
 }
 $('#tablaCat').addEventListener('change', e => {
   const id = e.target.dataset.pid; if (!id) return;
-  const p = catalogo.find(x => x.id === id); const v = r2(parseFloat(e.target.value));
-  if (!(v >= 0) || e.target.value === '') { e.target.value = p.precio; return toast('Precio no válido'); }
-  p.precio = v; guardarCatalogo(); renderGrid(); toast(`Precio de ${p.nombre}: ${money(v)}`);
+  const p = catalogo.find(x => x.id === id);
+  const err = aplicarCambio(p, e.target.dataset.f, e.target.value);
+  const tr = e.target.closest('tr');
+  tr.outerHTML = filaCat(p);
+  if (err) return toast(err);
+  guardarCatalogo(); renderGrid();
+  toast(`${p.nombre}: precio ${money(p.precio)}${tieneCosto(p) ? ` · margen ${p.margen}%` : ''}`);
 });
 $('#tablaCat').addEventListener('click', e => { const id = e.target.dataset.editar; if (id) editarProducto(catalogo.find(x => x.id === id)); });
 $('#btnNuevoProd').onclick = () => editarProducto(null);
 function editarProducto(p) {
   const nuevo = !p;
   p = p || { nombre: '', categoria: catActiva !== 'Todos' ? catActiva : '', unidad: 'pieza', precio: '' };
+  const t = { costo: p.costo, margen: p.margen, precio: p.precio };
   abrirModal(`<h2>${nuevo ? 'Agregar producto' : 'Editar producto'}</h2>
     <label>Nombre</label><input type="text" id="pNom" value="${esc(p.nombre)}">
     <label>Categoría</label><input type="text" id="pCat" list="dlCats2" value="${esc(p.categoria)}">
     <datalist id="dlCats2">${categorias().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <label>Se vende por</label><select id="pUni">${UNIDADES.map(u => `<option ${u === p.unidad ? 'selected' : ''}>${u}</option>`).join('')}</select>
     <p class="ayuda">Si es "kg", al venderlo la cajera escribe el importe en pesos.</p>
-    <label>Precio</label><input type="number" id="pPre" inputmode="decimal" min="0" step="0.5" value="${p.precio}">
+    <div class="tres">
+      <div><label>Costo</label><input type="number" id="pCos" inputmode="decimal" min="0" step="0.5" value="${tieneCosto(p) ? p.costo : ''}"></div>
+      <div><label>Margen %</label><input type="number" id="pMar" inputmode="decimal" min="0" max="99" step="1" value="${tieneCosto(p) && p.margen !== undefined ? p.margen : ''}"></div>
+      <div><label>Precio venta</label><input type="number" id="pPre" inputmode="decimal" min="0" step="0.5" value="${p.precio}"></div>
+    </div>
+    <p class="ayuda" id="pCalc">Precio = Costo ÷ (1 − margen)</p>
     <div class="acciones-modal">
       ${nuevo ? '' : '<button class="btn danger" id="pDel">Borrar</button>'}
       <button class="btn sec" id="pCancel">Cancelar</button><button class="btn ok" id="pOk">Guardar</button>
     </div>`);
+  const calc = campo => {
+    const tmp = { ...t }; const err = aplicarCambio(tmp, campo, $({ costo: '#pCos', margen: '#pMar', precio: '#pPre' }[campo]).value);
+    if (err) { $('#pCalc').textContent = err; return; }
+    Object.assign(t, tmp); if (!tieneCosto(tmp)) { delete t.costo; delete t.margen; }
+    if (campo !== 'precio' && tmp.precio !== '') $('#pPre').value = tmp.precio;
+    if (campo !== 'margen' && tieneCosto(tmp)) $('#pMar').value = tmp.margen;
+    $('#pCalc').textContent = tieneCosto(tmp) && tmp.precio !== '' ? `Ganas ${money(tmp.precio - tmp.costo)} por ${p.unidad === 'kg' ? 'kilo' : 'unidad'} (${tmp.margen}% del precio)` : 'Precio = Costo ÷ (1 − margen)';
+  };
+  $('#pCos').onchange = () => calc('costo'); $('#pMar').onchange = () => calc('margen'); $('#pPre').onchange = () => calc('precio');
   $('#pCancel').onclick = cerrarModal;
   if (!nuevo) $('#pDel').onclick = () => confirmar(`¿Borrar "${p.nombre}" del catálogo?`, () => {
     catalogo = catalogo.filter(x => x !== p); guardarCatalogo(); renderCatalogo(); renderCats(); renderGrid(); toast('Producto borrado');
@@ -552,38 +615,41 @@ function editarProducto(p) {
     const dup = catalogo.find(x => x !== p && norm(x.nombre) === norm(nom));
     if (dup) return toast('Ya existe un producto con ese nombre');
     Object.assign(p, { nombre: nom, categoria: cat, unidad: uni, precio: pre });
+    if (tieneCosto(t)) { p.costo = t.costo; p.margen = margenDe(t.costo, pre); } else { delete p.costo; delete p.margen; }
     if (nuevo) { p.id = nuevoId(); catalogo.push(p); }
     guardarCatalogo(); cerrarModal(); renderCatalogo(); renderCats(); renderGrid(); toast('Guardado');
   };
 }
 
-const COLS = ['Producto', 'Categoría', 'Precio', 'Unidad'];
+const COLS = ['Producto', 'Categoría', 'Costo', 'Margen %', 'Precio', 'Unidad'];
 function hojaCatalogo(rows) {
   const ws = XLSX.utils.json_to_sheet(rows, { header: COLS });
-  ws['!cols'] = [{ wch: 42 }, { wch: 24 }, { wch: 10 }, { wch: 10 }]; return ws;
+  ws['!cols'] = [{ wch: 42 }, { wch: 24 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }]; return ws;
 }
 $('#btnPlantilla').onclick = () => {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, hojaCatalogo([
-    { 'Producto': 'Cilantro', 'Categoría': 'Verduras', 'Precio': 10, 'Unidad': 'manojo' },
-    { 'Producto': 'Kiwi', 'Categoría': 'Frutas', 'Precio': 65, 'Unidad': 'kg' },
-    { 'Producto': 'Coca de lata', 'Categoría': 'Refrescos y aguas', 'Precio': 18, 'Unidad': 'pieza' }]), 'Productos');
+    { 'Producto': 'Cilantro', 'Categoría': 'Verduras', 'Costo': 6, 'Margen %': 40, 'Precio': '', 'Unidad': 'manojo' },
+    { 'Producto': 'Kiwi', 'Categoría': 'Frutas', 'Costo': 45, 'Margen %': '', 'Precio': 65, 'Unidad': 'kg' },
+    { 'Producto': 'Coca de lata', 'Categoría': 'Refrescos y aguas', 'Costo': '', 'Margen %': '', 'Precio': 18, 'Unidad': 'pieza' }]), 'Productos');
   const ins = XLSX.utils.aoa_to_sheet([
     ['Cómo llenar la plantilla'], [''],
     ['1. Llena una fila por producto en la hoja "Productos". No cambies los títulos de las columnas.'],
     ['2. Producto: el nombre como quieres que aparezca en la caja.'],
     ['3. Categoría: el grupo donde aparece (ej. Frutas, Verduras, Quesos). Si no existe, se crea.'],
-    ['4. Precio: solo el número, sin signo de pesos.'],
-    ['5. Unidad: pieza, kg, manojo o paquete. Si es kg, en la caja se cobra escribiendo el importe en pesos.'],
-    ['6. Si el producto ya existe (mismo nombre), se actualiza su precio, categoría y unidad. Si no existe, se agrega.'],
-    ['7. Borra las filas de ejemplo antes de cargarla.']]);
+    ['4. Costo: lo que te cuesta el producto (por kilo si se vende por kg). Solo el número. Puede ir vacío.'],
+    ['5. Margen %: lo que quieres ganar sobre el precio de venta. Si pones Costo y Margen, el precio se calcula solo: Precio = Costo ÷ (1 − Margen). Ej. costo 20 y margen 20 → precio 25.'],
+    ['6. Precio: si lo escribes junto con el costo (y sin margen), se calcula el margen. Si pones costo, margen y precio, manda el margen.'],
+    ['7. Unidad: pieza, kg, manojo o paquete. Si es kg, en la caja se cobra escribiendo el importe en pesos.'],
+    ['8. Si el producto ya existe (mismo nombre), se actualiza. Si no existe, se agrega.'],
+    ['9. Borra las filas de ejemplo antes de cargarla.']]);
   ins['!cols'] = [{ wch: 100 }];
   XLSX.utils.book_append_sheet(wb, ins, 'Instrucciones');
   guardarArchivo(wb, 'Plantilla_productos.xlsx');
 };
 $('#btnExportCat').onclick = () => {
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, hojaCatalogo(catalogo.map(p => ({ 'Producto': p.nombre, 'Categoría': p.categoria, 'Precio': p.precio, 'Unidad': p.unidad }))), 'Productos');
+  XLSX.utils.book_append_sheet(wb, hojaCatalogo(catalogo.map(p => ({ 'Producto': p.nombre, 'Categoría': p.categoria, 'Costo': tieneCosto(p) ? p.costo : '', 'Margen %': tieneCosto(p) ? p.margen : '', 'Precio': p.precio, 'Unidad': p.unidad }))), 'Productos');
   guardarArchivo(wb, `Catalogo_${hoyStr()}.xlsx`);
 };
 $('#btnCargarExcel').onclick = () => $('#fileExcel').click();
@@ -597,18 +663,25 @@ $('#fileExcel').onchange = async e => {
     filas.forEach((row, idx) => {
       const r = {}; for (const k in row) r[norm(k)] = row[k];
       const nom = String(r['producto'] ?? r['nombre'] ?? '').trim();
-      const preTxt = String(r['precio'] ?? '').replace(/[$,\s]/g, '');
+      const limpio = x => String(x ?? '').replace(/[$,%\s]/g, '');
+      const cosTxt = limpio(r['costo']), marTxt = limpio(r['margen %'] ?? r['margen']);
+      let preTxt = limpio(r['precio']);
+      const cos = r2(parseFloat(cosTxt)), mar = r2(parseFloat(marTxt));
+      if (cosTxt !== '' && !(cos >= 0)) { errores.push(`Fila ${idx + 2}: costo no válido`); return; }
+      if (marTxt !== '' && (cosTxt === '' || !(mar >= 0 && mar < 100))) { errores.push(`Fila ${idx + 2}: margen no válido (necesita costo y debe ser de 0 a 99)`); return; }
+      if (cosTxt !== '' && marTxt !== '') preTxt = String(precioConMargen(cos, mar));
       const pre = r2(parseFloat(preTxt));
+      const extra = cosTxt === '' ? {} : { costo: cos, margen: margenDe(cos, pre) };
       const cat = String(r['categoria'] ?? '').trim();
       let uni = norm(r['unidad'] ?? '');
-      if (!nom && !preTxt) return;
+      if (!nom && !preTxt && !cosTxt) return;
       if (['pza', 'pz', 'piezas', ''].includes(uni)) uni = 'pieza';
       if (['kilo', 'kilos', 'kgs'].includes(uni)) uni = 'kg';
       if (!nom || !(pre >= 0) || preTxt === '') { errores.push(`Fila ${idx + 2}: falta nombre o precio`); return; }
       if (!UNIDADES.includes(uni)) { errores.push(`Fila ${idx + 2} (${nom}): unidad "${r['unidad']}" no válida`); return; }
       const ya = catalogo.find(x => norm(x.nombre) === norm(nom));
-      if (ya) { ya.precio = pre; if (cat) ya.categoria = cat; ya.unidad = uni; act++; }
-      else { catalogo.push({ id: nuevoId(), nombre: nom, categoria: cat || 'Otros', unidad: uni, precio: pre }); nuevos++; }
+      if (ya) { ya.precio = pre; if (cat) ya.categoria = cat; ya.unidad = uni; Object.assign(ya, extra); act++; }
+      else { catalogo.push({ id: nuevoId(), nombre: nom, categoria: cat || 'Otros', unidad: uni, precio: pre, ...extra }); nuevos++; }
     });
     guardarCatalogo(); renderCatalogo(); renderCats(); renderGrid();
     abrirModal(`<h2>Excel cargado</h2><p>✅ ${nuevos} productos nuevos<br>🔄 ${act} productos actualizados</p>
