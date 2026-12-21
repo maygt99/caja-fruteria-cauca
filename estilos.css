@@ -192,3 +192,6 @@ tr.cancelada td{color:#aaa;text-decoration:line-through}
 .fila-elegir{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:12px;border:1px solid var(--borde);background:#fff;border-radius:10px;margin-bottom:6px;cursor:pointer}
 .fila-elegir small{color:var(--suave)}
 .cam-err{color:var(--rojo);text-align:center;margin-top:8px;font-weight:600}
+#lector{position:relative}
+#lector video{width:100%;display:block;max-height:52vh;object-fit:cover}
+#lector .guia{position:absolute;left:6%;right:6%;top:30%;height:40%;border:3px solid var(--naranja);border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,.25);pointer-events:none}

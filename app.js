@@ -1,6 +1,6 @@
 /* Caja Frutería Cauca — punto de venta sencillo, funciona sin internet */
 'use strict';
-const VERSION = '1.3.2';
+const VERSION = '1.4.0';
 const UNIDADES = ['pieza', 'kg', 'manojo', 'paquete'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -880,68 +880,144 @@ function elegirParaCodigo(c) {
   }, true);
 })();
 
-// Cámara del iPad / celular
-let lector = null, lectorCont = false, ultCod = '', ultCodT = 0, onCodCam = null;
-function abrirCamara(onCodigo, continuo) {
-  if (typeof Html5Qrcode === 'undefined') return toast('No se pudo cargar el lector de la cámara');
-  cerrarCamara();
-  lectorCont = continuo; onCodCam = onCodigo;
-  const ov = $('#camara'); ov.classList.remove('hidden'); $('#camErr').textContent = ''; $('#lector').style.display = '';
-  $('#camTxt').textContent = continuo ? 'No hay que tocar nada: acerca el código a unos 15 cm, dentro del recuadro, y espera el bip. Cada producto se agrega solo. Toca Cerrar al terminar.' : 'Apunta al código del producto';
-  const F = Html5QrcodeSupportedFormats;
-  lector = new Html5Qrcode('lector', { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE], verbose: false });
-  // Más resolución y enfoque continuo: los códigos de barras de una línea necesitan más detalle que un QR.
-  lector.start({ facingMode: 'environment' }, {
-    fps: 15, qrbox: (w, h) => ({ width: Math.floor(w * 0.9), height: Math.floor(Math.min(h * 0.6, 260)) }), disableFlip: true,
-    videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }
-  }, txt => {
-    const ahora = Date.now();
-    // Si el mismo código sigue frente a la cámara no se vuelve a sumar: hay que retirarlo y volver a pasarlo.
-    const sigueAhi = txt === ultCod && ahora - ultCodT < 1200;
-    ultCod = txt; ultCodT = ahora;
-    if (sigueAhi) return;
-    if (!lectorCont) { bip(true); cerrarCamara(); onCodigo(txt); return; }
-    onCodigo(txt);
-    const p = buscarCodigo(txt); if (p && lector) $('#camUlt').textContent = `✔ ${p.nombre} · ${money(p.precio)}`;
-  }).catch(err => {
-    const l = lector; lector = null; try { l && l.clear(); } catch { }
-    $('#lector').style.display = 'none';
-    $('#camErr').innerHTML = `No se pudo abrir la cámara en vivo.<br><small>${esc(String(err && err.message || err)).slice(0, 160)}</small><br>Usa el botón <b>📸 Tomar foto del código</b> de abajo.`;
-  });
+// Cámara del iPad / celular (lector ZXing propio: cámara en vivo, foto o código escrito)
+const Z = window.ZXing;
+let zReader = null;
+function lectorZX() {
+  if (zReader || !Z) return zReader;
+  const h = new Map(), F = Z.BarcodeFormat;
+  h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.CODABAR, F.QR_CODE]);
+  h.set(Z.DecodeHintType.TRY_HARDER, true);
+  zReader = new Z.MultiFormatReader(); zReader.setHints(h);
+  return zReader;
 }
-function cerrarCamara() {
-  const ov = $('#camara'); if (ov) ov.classList.add('hidden');
-  if ($('#camUlt')) $('#camUlt').textContent = '';
-  if (lector) {
-    const l = lector; lector = null;
-    try { l.stop().then(() => l.clear()).catch(() => { }); } catch { try { l.clear(); } catch { } }
+// Lee un código de un pedazo de imagen (canvas). Regresa el texto o null.
+function leerCanvas(cv) {
+  const r = lectorZX(); if (!r) return null;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const { data } = ctx.getImageData(0, 0, cv.width, cv.height);
+  const lum = new Uint8ClampedArray(cv.width * cv.height);
+  for (let i = 0, j = 0; i < lum.length; i++, j += 4) lum[i] = (data[j] * 77 + data[j + 1] * 150 + data[j + 2] * 29) >> 8;
+  try {
+    const bmp = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum, cv.width, cv.height)));
+    return r.decodeWithState(bmp).getText();
+  } catch { return null; } finally { r.reset(); }
+}
+// Dibuja (una parte de) una imagen o video en un canvas escalado y opcionalmente girado 90°.
+function recorte(src, sw, sh, { y0 = 0, alto = 1, ancho = 1200, girar = false } = {}) {
+  const sy = Math.round(sh * y0), shh = Math.round(sh * alto);
+  const esc = Math.min(1, ancho / sw), w = Math.round(sw * esc), h = Math.round(shh * esc);
+  const cv = document.createElement('canvas');
+  cv.width = girar ? h : w; cv.height = girar ? w : h;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  if (girar) { ctx.translate(h, 0); ctx.rotate(Math.PI / 2); }
+  ctx.drawImage(src, 0, sy, sw, shh, 0, 0, w, h);
+  return cv;
+}
+
+let camStream = null, camTimer = null, camVideo = null, lectorCont = false, onCodCam = null, ultCod = '', ultCodT = 0, camTick = 0;
+function codigoCamara(txt) {
+  const ahora = Date.now();
+  // Si el mismo código sigue frente a la cámara no se vuelve a sumar: hay que retirarlo y volver a pasarlo.
+  const sigueAhi = txt === ultCod && ahora - ultCodT < 1200;
+  ultCod = txt; ultCodT = ahora;
+  if (sigueAhi) return;
+  bip(true);
+  const cb = onCodCam || codigoLeido;
+  if (!lectorCont) { cerrarCamara(); cb(txt); return; }
+  cb(txt);
+  const p = buscarCodigo(txt); if (p && camVideo) $('#camUlt').textContent = `✔ ${p.nombre} · ${money(p.precio)}`;
+}
+async function abrirCamara(onCodigo, continuo) {
+  if (!Z) return toast('No se pudo cargar el lector de códigos');
+  pararVideo();
+  lectorCont = continuo; onCodCam = onCodigo; ultCod = '';
+  $('#camara').classList.remove('hidden'); $('#camErr').textContent = ''; $('#camUlt').textContent = '';
+  $('#camTxt').textContent = continuo
+    ? 'No hay que tocar nada: pon el código acostado (rayas de pie) dentro del recuadro, a unos 15 cm, y espera el bip. Cada producto se agrega solo.'
+    : 'Pon el código acostado dentro del recuadro y espera el bip.';
+  await iniciarVideo();
+}
+async function iniciarVideo() {
+  const box = $('#lector'); box.style.display = '';
+  box.innerHTML = '<video playsinline muted autoplay></video><div class="guia"></div>';
+  camVideo = box.querySelector('video');
+  camVideo.setAttribute('playsinline', ''); camVideo.muted = true;
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Este navegador no permite usar la cámara aquí');
+    camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    if ($('#camara').classList.contains('hidden')) return pararVideo();
+    camVideo.srcObject = camStream;
+    await camVideo.play();
+    escanearVideo();
+  } catch (err) {
+    pararVideo(); box.style.display = 'none';
+    $('#camErr').innerHTML = `No se pudo abrir la cámara en vivo.<br><small>${esc(String(err && err.message || err)).slice(0, 160)}</small><br>Usa <b>📸 Tomar foto del código</b>.`;
   }
 }
+function escanearVideo() {
+  clearTimeout(camTimer);
+  const v = camVideo; if (!v || !camStream) return;
+  if (v.videoWidth) {
+    const t = camTick++ % 3;
+    // Turnos: franja central, imagen completa, franja central girada (por si el código viene de pie).
+    const cv = t === 0 ? recorte(v, v.videoWidth, v.videoHeight, { y0: 0.3, alto: 0.4, ancho: 1280 })
+      : t === 1 ? recorte(v, v.videoWidth, v.videoHeight, { ancho: 960 })
+        : recorte(v, v.videoWidth, v.videoHeight, { ancho: 960, girar: true });
+    const txt = leerCanvas(cv);
+    if (txt) codigoCamara(txt);
+  }
+  if (camStream) camTimer = setTimeout(escanearVideo, 90);
+}
+function pararVideo() {
+  clearTimeout(camTimer); camTimer = null;
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  if (camVideo) { camVideo.srcObject = null; camVideo = null; }
+}
+function cerrarCamara() {
+  pararVideo();
+  const ov = $('#camara'); if (ov) ov.classList.add('hidden');
+  if ($('#camUlt')) $('#camUlt').textContent = '';
+}
+async function leerFoto(file) {
+  let img;
+  try { img = await createImageBitmap(file); }
+  catch { img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); }); }
+  const W = img.width || img.naturalWidth, H = img.height || img.naturalHeight;
+  const intentos = [
+    { ancho: 1400 }, { ancho: 1000 }, { ancho: 2000 }, { ancho: 700 },
+    { ancho: 1400, girar: true }, { ancho: 1000, girar: true },
+    { y0: 0.25, alto: 0.5, ancho: 1600 }, { y0: 0.25, alto: 0.5, ancho: 1600, girar: true }];
+  for (const o of intentos) {
+    const txt = leerCanvas(recorte(img, W, H, o));
+    if (txt) return txt;
+    await new Promise(r => setTimeout(r, 0));
+  }
+  return null;
+}
 $('#btnCam').onclick = () => abrirCamara(codigoLeido, true);
-// Respaldo: tomar una foto del código (funciona aunque la cámara en vivo no abra)
-$('#camFoto').onclick = () => $('#fileFoto').click();
-$('#fileFoto').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  const cb = onCodCam || codigoLeido, cont = lectorCont;
-  $('#camErr').textContent = 'Leyendo la foto…';
-  let txt = null;
-  try {
-    if (lector) { try { await lector.stop(); } catch { } try { lector.clear(); } catch { } lector = null; }
-    const F = Html5QrcodeSupportedFormats;
-    const tmp = new Html5Qrcode('lectorFoto', { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE], verbose: false });
-    txt = await tmp.scanFile(f, false); try { tmp.clear(); } catch { }
-  } catch { }
-  if (!txt) { bip(false); $('#camErr').textContent = 'No encontré un código en la foto. Toma la foto más de cerca, derecha y con buena luz.'; return; }
-  bip(true); $('#camErr').textContent = '';
-  if (!cont) { cerrarCamara(); cb(txt); return; }
-  cb(txt);
-  const p = buscarCodigo(txt); $('#camUlt').textContent = p ? `✔ ${p.nombre} · ${money(p.precio)}` : '';
-};
 $('#camCerrar').onclick = cerrarCamara;
+// Respaldo: tomar una foto del código
+$('#camFoto').onclick = () => { pararVideo(); $('#fileFoto').click(); };
+$('#fileFoto').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) { if (!$('#camara').classList.contains('hidden')) iniciarVideo(); return; }
+  $('#camErr').textContent = 'Leyendo la foto…';
+  let txt = null; try { txt = await leerFoto(f); } catch { }
+  if (!txt) {
+    bip(false);
+    $('#camErr').textContent = 'No encontré un código en la foto. Tómala más de cerca (que el código ocupe casi toda la foto), derecha, sin reflejos y enfocada.';
+    if (!$('#camara').classList.contains('hidden')) iniciarVideo();
+    return;
+  }
+  $('#camErr').textContent = ''; ultCod = '';
+  codigoCamara(txt);
+  if (!$('#camara').classList.contains('hidden')) iniciarVideo();
+};
 $('#camManual').onclick = () => {
   const c = prompt('Escribe los números del código de barras'); if (!c) return;
-  const cb = onCodCam || codigoLeido, cont = lectorCont;
-  if (!cont) { cerrarCamara(); cb(c); return; }
+  const cb = onCodCam || codigoLeido;
+  if (!lectorCont) { cerrarCamara(); cb(c); return; }
   cb(c); const p = buscarCodigo(c); $('#camUlt').textContent = p ? `✔ ${p.nombre} · ${money(p.precio)}` : '';
 };
 
