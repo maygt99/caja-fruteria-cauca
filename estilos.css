@@ -247,3 +247,13 @@ body>main.tab{margin-left:var(--lado)}
 /* Catálogo: buscador siempre visible */
 #tab-catalogo .fila-acciones{position:sticky;top:0;z-index:6;background:var(--fondo);padding:10px 0;margin-top:-10px;box-shadow:0 6px 10px -8px rgba(13,51,30,.25)}
 #tab-catalogo #buscarCat{font-size:17px;min-width:260px;border:2px solid #cfe3c4}
+/* Elección de Mayra: menú lateral verde oscuro y fondo blanco */
+:root{--fondo:#ffffff}
+.top.lateral{background:linear-gradient(180deg,#1b5e20,#14421a);border-right:4px solid var(--naranja)}
+.lateral .brand{background:#fff;border-radius:14px;padding:8px;border:0}
+.lateral .tabs button,.atajos-btn{color:#e3f2e6}
+.lateral .tabs button:hover,.atajos-btn:hover{background:rgba(255,255,255,.1)}
+.lateral .tabs button.active{background:var(--naranja);color:#fff;box-shadow:0 4px 12px rgba(255,143,0,.35)}
+.lateral kbd{background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3)}
+.carrito{border-left:1px solid #e3e9e0}
+.prod{border:1px solid rgba(13,51,30,.08)}
