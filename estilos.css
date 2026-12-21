@@ -178,3 +178,16 @@ tr.cancelada td{color:#aaa;text-decoration:line-through}
 .tabla-cat td input.precio{width:84px}.tabla-cat td input.corto{width:64px}.tabla-cat td input.fuerte{border-color:var(--verde-cl);color:var(--verde)}
 .tabla-cat td.ganas{color:var(--verde);font-weight:700;white-space:nowrap}
 .tres{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+
+/* Código de barras */
+.camara{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:45;display:flex;align-items:center;justify-content:center;padding:10px}
+.camara.hidden{display:none}
+.cam-box{background:#fff;border-radius:18px;padding:14px;width:100%;max-width:560px}
+.cam-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;color:var(--osc);font-size:18px}
+#lector{width:100%;border-radius:12px;overflow:hidden;background:#000;min-height:240px}
+#lector video{width:100%!important;display:block}
+.cam-txt{color:var(--suave);text-align:center;margin-top:8px}
+.cam-ult{color:var(--verde);text-align:center;font-weight:800;min-height:22px}
+.tabla-cat td input.codigo{width:140px;font-size:14px;padding:7px 8px}
+.fila-elegir{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:12px;border:1px solid var(--borde);background:#fff;border-radius:10px;margin-bottom:6px;cursor:pointer}
+.fila-elegir small{color:var(--suave)}

@@ -1,6 +1,6 @@
 /* Caja Frutería Cauca — punto de venta sencillo, funciona sin internet */
 'use strict';
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const UNIDADES = ['pieza', 'kg', 'manojo', 'paquete'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,6 +15,8 @@ const precioConMargen = (costo, m) => {
 };
 const margenDe = (costo, precio) => precio > 0 ? r2((precio - costo) / precio * 100) : 0;
 const tieneCosto = p => p && p.costo !== undefined && p.costo !== null && p.costo !== '';
+const normCod = c => String(c ?? '').replace(/[^0-9A-Za-z]/g, '').replace(/^0+/, '').toUpperCase();
+const textoCod = c => typeof c === 'number' ? c.toFixed(0) : String(c ?? '').trim();
 const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 
 /* ---------------- Almacenamiento ---------------- */
@@ -131,7 +133,8 @@ function colorCat(c) { const i = categorias().indexOf(c); return COLORES_CAT[(i 
 function renderGrid() {
   const q = norm($('#buscar').value);
   let lista = catalogo;
-  if (q) lista = lista.filter(p => q.split(/\s+/).every(w => norm(p.nombre).includes(w) || norm(p.categoria).includes(w)));
+  const qc = normCod(q);
+  if (q) lista = lista.filter(p => q.split(/\s+/).every(w => norm(p.nombre).includes(w) || norm(p.categoria).includes(w)) || (qc.length >= 3 && p.codigo && normCod(p.codigo).includes(qc)));
   else if (catActiva !== 'Todos') lista = lista.filter(p => p.categoria === catActiva);
   $('#grid').innerHTML = lista.length ? lista.map(p => `
     <button class="prod ${p.unidad === 'kg' ? 'kg' : ''}" data-id="${esc(p.id)}" style="background:${colorCat(p.categoria)}">
@@ -535,13 +538,14 @@ function renderCatalogo() {
   const sinCosto = catalogo.filter(p => !tieneCosto(p)).length;
   $('#tablaCat').innerHTML = `<p class="ayuda">${catalogo.length} productos${q ? ` · ${lista.length} encontrados` : ''}${sinCosto ? ` · <b>${sinCosto} sin costo registrado</b>` : ''}.
     Escribe el <b>costo</b> y el <b>margen %</b> y el precio de venta se calcula solo con la fórmula <b>Precio = Costo ÷ (1 − margen)</b>. Ejemplo: costo $20 con 20% de margen → precio $25 (ganas $5, que es el 20% del precio). Si cambias el precio a mano, se recalcula el margen.</p>
-  <table class="tabla-cat"><thead><tr><th>Producto</th><th>Categoría</th><th>Unidad</th><th class="num">Costo</th><th class="num">Margen %</th><th class="num">Precio venta</th><th class="num">Ganas</th><th></th></tr></thead><tbody>
+  <table class="tabla-cat"><thead><tr><th>Producto</th><th>Código</th><th>Categoría</th><th>Unidad</th><th class="num">Costo</th><th class="num">Margen %</th><th class="num">Precio venta</th><th class="num">Ganas</th><th></th></tr></thead><tbody>
   ${lista.map(p => filaCat(p)).join('')}
   </tbody></table>`;
 }
 function filaCat(p) {
   const g = tieneCosto(p) ? money(p.precio - p.costo) : '—';
-  return `<tr data-row="${esc(p.id)}"><td>${esc(p.nombre)}</td><td>${esc(p.categoria)}</td><td>${esc(p.unidad)}</td>
+  return `<tr data-row="${esc(p.id)}"><td>${esc(p.nombre)}</td>
+    <td><input class="codigo" type="text" inputmode="numeric" autocomplete="off" data-pid="${esc(p.id)}" data-f="codigo" value="${esc(p.codigo || '')}" placeholder="escanear"></td><td>${esc(p.categoria)}</td><td>${esc(p.unidad)}</td>
     <td class="num"><input class="precio" type="number" inputmode="decimal" min="0" step="0.5" data-pid="${esc(p.id)}" data-f="costo" value="${tieneCosto(p) ? p.costo : ''}" placeholder="—"></td>
     <td class="num"><input class="precio corto" type="number" inputmode="decimal" min="0" max="99" step="1" data-pid="${esc(p.id)}" data-f="margen" value="${tieneCosto(p) && p.margen !== undefined ? p.margen : ''}" placeholder="—"></td>
     <td class="num"><input class="precio fuerte" type="number" inputmode="decimal" min="0" step="0.5" data-pid="${esc(p.id)}" data-f="precio" value="${p.precio}"></td>
@@ -550,6 +554,13 @@ function filaCat(p) {
 }
 // Aplica un cambio de costo, margen o precio y recalcula lo demás. Regresa un mensaje de error o ''.
 function aplicarCambio(p, campo, txt) {
+  if (campo === 'codigo') {
+    const c = textoCod(txt);
+    if (!c) { delete p.codigo; return ''; }
+    const otro = buscarCodigo(c, p);
+    if (otro) return `Ese código ya es de "${otro.nombre}"`;
+    p.codigo = c; return '';
+  }
   const vacio = String(txt).trim() === '';
   const v = r2(parseFloat(txt));
   if (campo === 'costo') {
@@ -576,16 +587,26 @@ $('#tablaCat').addEventListener('change', e => {
   tr.outerHTML = filaCat(p);
   if (err) return toast(err);
   guardarCatalogo(); renderGrid();
-  toast(`${p.nombre}: precio ${money(p.precio)}${tieneCosto(p) ? ` · margen ${p.margen}%` : ''}`);
+  toast(e.target.dataset.f === 'codigo' ? `${p.nombre}: código ${p.codigo || 'borrado'}` : `${p.nombre}: precio ${money(p.precio)}${tieneCosto(p) ? ` · margen ${p.margen}%` : ''}`);
+});
+// El escáner manda Enter al final: eso guarda la casilla y pasa a la siguiente fila.
+$('#tablaCat').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !e.target.dataset.f) return;
+  e.preventDefault();
+  const f = e.target.dataset.f, tr = e.target.closest('tr'), sig = tr.nextElementSibling;
+  e.target.blur();
+  const nueva = sig && sig.querySelector(`input[data-f="${f}"]`); if (nueva) nueva.focus();
 });
 $('#tablaCat').addEventListener('click', e => { const id = e.target.dataset.editar; if (id) editarProducto(catalogo.find(x => x.id === id)); });
 $('#btnNuevoProd').onclick = () => editarProducto(null);
-function editarProducto(p) {
+function editarProducto(p, codigoInicial) {
   const nuevo = !p;
   p = p || { nombre: '', categoria: catActiva !== 'Todos' ? catActiva : '', unidad: 'pieza', precio: '' };
   const t = { costo: p.costo, margen: p.margen, precio: p.precio };
   abrirModal(`<h2>${nuevo ? 'Agregar producto' : 'Editar producto'}</h2>
     <label>Nombre</label><input type="text" id="pNom" value="${esc(p.nombre)}">
+    <label>Código de barras</label>
+    <div style="display:flex;gap:6px"><input type="text" id="pCod" inputmode="numeric" autocomplete="off" value="${esc(codigoInicial || p.codigo || '')}" placeholder="Escanea o escribe el código"><button class="btn sec" id="pCodCam" type="button">📷</button></div>
     <label>Categoría</label><input type="text" id="pCat" list="dlCats2" value="${esc(p.categoria)}">
     <datalist id="dlCats2">${categorias().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <label>Se vende por</label><select id="pUni">${UNIDADES.map(u => `<option ${u === p.unidad ? 'selected' : ''}>${u}</option>`).join('')}</select>
@@ -609,6 +630,8 @@ function editarProducto(p) {
     $('#pCalc').textContent = tieneCosto(tmp) && tmp.precio !== '' ? `Ganas ${money(tmp.precio - tmp.costo)} por ${p.unidad === 'kg' ? 'kilo' : 'unidad'} (${tmp.margen}% del precio)` : 'Precio = Costo ÷ (1 − margen)';
   };
   $('#pCos').onchange = () => calc('costo'); $('#pMar').onchange = () => calc('margen'); $('#pPre').onchange = () => calc('precio');
+  $('#pCodCam').onclick = () => abrirCamara(c => { $('#pCod').value = c; }, false);
+  $('#pCod').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#pNom').focus(); } };
   $('#pCancel').onclick = cerrarModal;
   if (!nuevo) $('#pDel').onclick = () => confirmar(`¿Borrar "${p.nombre}" del catálogo?`, () => {
     catalogo = catalogo.filter(x => x !== p); guardarCatalogo(); renderCatalogo(); renderCats(); renderGrid(); toast('Producto borrado');
@@ -618,6 +641,9 @@ function editarProducto(p) {
     if (!nom || !(pre >= 0) || $('#pPre').value === '') return toast('Escribe nombre y precio');
     const dup = catalogo.find(x => x !== p && norm(x.nombre) === norm(nom));
     if (dup) return toast('Ya existe un producto con ese nombre');
+    const cod = textoCod($('#pCod').value), otroCod = cod && buscarCodigo(cod, p);
+    if (otroCod) return toast(`Ese código ya es de "${otroCod.nombre}"`);
+    if (cod) p.codigo = cod; else delete p.codigo;
     Object.assign(p, { nombre: nom, categoria: cat, unidad: uni, precio: pre });
     if (tieneCosto(t)) { p.costo = t.costo; p.margen = margenDe(t.costo, pre); } else { delete p.costo; delete p.margen; }
     if (nuevo) { p.id = nuevoId(); catalogo.push(p); }
@@ -625,21 +651,22 @@ function editarProducto(p) {
   };
 }
 
-const COLS = ['Producto', 'Categoría', 'Costo', 'Margen %', 'Precio', 'Unidad'];
+const COLS = ['Producto', 'Código', 'Categoría', 'Costo', 'Margen %', 'Precio', 'Unidad'];
 function hojaCatalogo(rows) {
   const ws = XLSX.utils.json_to_sheet(rows, { header: COLS });
-  ws['!cols'] = [{ wch: 42 }, { wch: 24 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }]; return ws;
+  ws['!cols'] = [{ wch: 42 }, { wch: 16 }, { wch: 24 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }]; return ws;
 }
 $('#btnPlantilla').onclick = () => {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, hojaCatalogo([
-    { 'Producto': 'Cilantro', 'Categoría': 'Verduras', 'Costo': 6, 'Margen %': 40, 'Precio': '', 'Unidad': 'manojo' },
-    { 'Producto': 'Kiwi', 'Categoría': 'Frutas', 'Costo': 45, 'Margen %': '', 'Precio': 65, 'Unidad': 'kg' },
-    { 'Producto': 'Coca de lata', 'Categoría': 'Refrescos y aguas', 'Costo': '', 'Margen %': '', 'Precio': 18, 'Unidad': 'pieza' }]), 'Productos');
+    { 'Producto': 'Cilantro', 'Código': '', 'Categoría': 'Verduras', 'Costo': 6, 'Margen %': 40, 'Precio': '', 'Unidad': 'manojo' },
+    { 'Producto': 'Kiwi', 'Código': '', 'Categoría': 'Frutas', 'Costo': 45, 'Margen %': '', 'Precio': 65, 'Unidad': 'kg' },
+    { 'Producto': 'Coca de lata', 'Código': '7501055300075', 'Categoría': 'Refrescos y aguas', 'Costo': '', 'Margen %': '', 'Precio': 18, 'Unidad': 'pieza' }]), 'Productos');
   const ins = XLSX.utils.aoa_to_sheet([
     ['Cómo llenar la plantilla'], [''],
     ['1. Llena una fila por producto en la hoja "Productos". No cambies los títulos de las columnas.'],
     ['2. Producto: el nombre como quieres que aparezca en la caja.'],
+    ['2b. Código: el código de barras del producto (opcional). Si lo escribes a mano, pon la columna en formato Texto para que no se borren los ceros.'],
     ['3. Categoría: el grupo donde aparece (ej. Frutas, Verduras, Quesos). Si no existe, se crea.'],
     ['4. Costo: lo que te cuesta el producto (por kilo si se vende por kg). Solo el número. Puede ir vacío.'],
     ['5. Margen %: lo que quieres ganar sobre el precio de venta. Si pones Costo y Margen, el precio se calcula solo: Precio = Costo ÷ (1 − Margen). Ej. costo 20 y margen 20 → precio 25.'],
@@ -653,7 +680,7 @@ $('#btnPlantilla').onclick = () => {
 };
 $('#btnExportCat').onclick = () => {
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, hojaCatalogo(catalogo.map(p => ({ 'Producto': p.nombre, 'Categoría': p.categoria, 'Costo': tieneCosto(p) ? p.costo : '', 'Margen %': tieneCosto(p) ? p.margen : '', 'Precio': p.precio, 'Unidad': p.unidad }))), 'Productos');
+  XLSX.utils.book_append_sheet(wb, hojaCatalogo(catalogo.map(p => ({ 'Producto': p.nombre, 'Código': p.codigo || '', 'Categoría': p.categoria, 'Costo': tieneCosto(p) ? p.costo : '', 'Margen %': tieneCosto(p) ? p.margen : '', 'Precio': p.precio, 'Unidad': p.unidad }))), 'Productos');
   guardarArchivo(wb, `Catalogo_${hoyStr()}.xlsx`);
 };
 $('#btnCargarExcel').onclick = () => $('#fileExcel').click();
@@ -667,6 +694,7 @@ $('#fileExcel').onchange = async e => {
     filas.forEach((row, idx) => {
       const r = {}; for (const k in row) r[norm(k)] = row[k];
       const nom = String(r['producto'] ?? r['nombre'] ?? '').trim();
+      const cod = textoCod(r['codigo'] ?? r['codigo de barras'] ?? '');
       const limpio = x => String(x ?? '').replace(/[$,%\s]/g, '');
       const cosTxt = limpio(r['costo']), marTxt = limpio(r['margen %'] ?? r['margen']);
       let preTxt = limpio(r['precio']);
@@ -684,6 +712,9 @@ $('#fileExcel').onchange = async e => {
       if (!nom || !(pre >= 0) || preTxt === '') { errores.push(`Fila ${idx + 2}: falta nombre o precio`); return; }
       if (!UNIDADES.includes(uni)) { errores.push(`Fila ${idx + 2} (${nom}): unidad "${r['unidad']}" no válida`); return; }
       const ya = catalogo.find(x => norm(x.nombre) === norm(nom));
+      const otroCod = cod && buscarCodigo(cod, ya);
+      if (otroCod) { errores.push(`Fila ${idx + 2} (${nom}): el código ya es de "${otroCod.nombre}"`); return; }
+      if (cod) extra.codigo = cod;
       if (ya) { ya.precio = pre; if (cat) ya.categoria = cat; ya.unidad = uni; Object.assign(ya, extra); act++; }
       else { catalogo.push({ id: nuevoId(), nombre: nom, categoria: cat || 'Otros', unidad: uni, precio: pre, ...extra }); nuevos++; }
     });
@@ -767,6 +798,119 @@ function pedirClave(onOk) {
 }
 candado();
 $('#btnBloquear').onclick = () => mostrarTab('vender');
+
+/* ================= CÓDIGO DE BARRAS ================= */
+function buscarCodigo(c, excepto) { const n = normCod(c); return n ? catalogo.find(p => p !== excepto && p.codigo && normCod(p.codigo) === n) : null; }
+let audioCtx;
+function bip(ok = true) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = ok ? 1250 : 300; g.gain.value = 0.15; o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + (ok ? 0.09 : 0.3));
+  } catch { }
+}
+// Un código leído en la pantalla de venta
+function codigoLeido(c) {
+  c = textoCod(c); if (!c) return;
+  const p = buscarCodigo(c);
+  if (!p) { bip(false); return codigoDesconocido(c); }
+  bip(true);
+  if (p.unidad === 'kg') { cerrarCamara(); pedirImporte(p); } else agregar(p, 1);
+}
+function codigoDesconocido(c) {
+  cerrarCamara();
+  abrirModal(`<h2>Código no registrado</h2>
+    <div class="sub">El código <b>${esc(c)}</b> no está en el catálogo.</div>
+    <div style="display:grid;gap:8px;margin-top:10px">
+      <button class="btn ok" id="dAsignar">🔗 Ponerle este código a un producto que ya existe</button>
+      <button class="btn sec" id="dNuevo">➕ Crear producto nuevo con este código</button>
+      <button class="btn sec" id="dLibre">💲 Cobrarlo sin guardarlo</button>
+      <button class="btn link" id="dCancel">Cancelar</button>
+    </div>
+    <p class="ayuda">Guardar el código en el catálogo pide la clave de administración.</p>`);
+  const conClave = fn => (window.ADMIN_HASH && (window.PROTEGIDAS || []).includes('catalogo')) ? pedirClave(fn) : fn();
+  $('#dCancel').onclick = cerrarModal;
+  $('#dLibre').onclick = () => { cerrarModal(); window.productoLibre(); };
+  $('#dNuevo').onclick = () => conClave(() => editarProducto(null, c));
+  $('#dAsignar').onclick = () => conClave(() => elegirParaCodigo(c));
+}
+function elegirParaCodigo(c) {
+  abrirModal(`<h2>¿De qué producto es el código ${esc(c)}?</h2>
+    <input type="search" id="aBus" placeholder="🔍 Buscar producto…" autocomplete="off">
+    <div id="aLista" style="max-height:50vh;overflow-y:auto;margin-top:8px"></div>
+    <div class="acciones-modal"><button class="btn sec" id="aCancel">Cancelar</button></div>`);
+  const pintar = () => {
+    const q = norm($('#aBus').value);
+    const l = catalogo.filter(p => !q || q.split(/\s+/).every(w => norm(p.nombre).includes(w))).slice(0, 40);
+    $('#aLista').innerHTML = l.map(p => `<button class="fila-elegir" data-id="${esc(p.id)}"><span>${esc(p.nombre)}${p.codigo ? ` <small>(ya tiene ${esc(p.codigo)})</small>` : ''}</span><b>${money(p.precio)}</b></button>`).join('') || '<div class="vacio">Sin resultados</div>';
+  };
+  $('#aBus').oninput = pintar; pintar(); $('#aBus').focus();
+  $('#aCancel').onclick = cerrarModal;
+  $('#aLista').onclick = e => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    const p = catalogo.find(x => x.id === b.dataset.id);
+    p.codigo = c; guardarCatalogo(); cerrarModal(); toast(`Código guardado en ${p.nombre}`);
+    if (p.unidad === 'kg') pedirImporte(p); else agregar(p, 1);
+  };
+}
+
+// Escáner Bluetooth o USB: escribe el código muy rápido y termina con Enter.
+(() => {
+  let buf = '', ultimo = 0, inicio = 0;
+  document.addEventListener('keydown', e => {
+    const ahora = Date.now();
+    if (e.key === 'Enter') {
+      const rapido = buf.length >= 4 && (ahora - inicio) / buf.length < 50;
+      const t = e.target, enVender = $('#tab-vender').classList.contains('active');
+      const libre = !t.matches || !t.matches('input,select,textarea') || t.id === 'buscar';
+      const modalAbierto = !$('#modal').classList.contains('hidden') || !$('#candado').classList.contains('hidden');
+      if (rapido && enVender && libre && !modalAbierto) {
+        e.preventDefault();
+        if (t.id === 'buscar') { t.value = ''; renderGrid(); t.blur(); }
+        codigoLeido(buf);
+      } else if (t.id === 'buscar' && buscarCodigo(t.value)) { // código escrito a mano + Enter
+        e.preventDefault(); const v = t.value; t.value = ''; renderGrid(); codigoLeido(v);
+      }
+      buf = ''; return;
+    }
+    if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (ahora - ultimo > 80) { buf = ''; inicio = ahora; }
+    buf += e.key; ultimo = ahora;
+  }, true);
+})();
+
+// Cámara del iPad / celular
+let lector = null, lectorCont = false, ultCod = '', ultCodT = 0;
+function abrirCamara(onCodigo, continuo) {
+  if (typeof Html5Qrcode === 'undefined') return toast('No se pudo cargar el lector de la cámara');
+  cerrarCamara();
+  lectorCont = continuo;
+  const ov = $('#camara'); ov.classList.remove('hidden');
+  $('#camTxt').textContent = continuo ? 'Apunta al código. Cada producto que leas se agrega a la venta.' : 'Apunta al código del producto';
+  const F = Html5QrcodeSupportedFormats;
+  lector = new Html5Qrcode('lector', { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE], verbose: false });
+  lector.start({ facingMode: 'environment' }, { fps: 12, qrbox: (w, h) => ({ width: Math.min(w * 0.85, 420), height: Math.min(h * 0.45, 200) }) }, txt => {
+    const ahora = Date.now();
+    // Si el mismo código sigue frente a la cámara no se vuelve a sumar: hay que retirarlo y volver a pasarlo.
+    const sigueAhi = txt === ultCod && ahora - ultCodT < 1200;
+    ultCod = txt; ultCodT = ahora;
+    if (sigueAhi) return;
+    if (!lectorCont) { bip(true); cerrarCamara(); onCodigo(txt); return; }
+    onCodigo(txt);
+    const p = buscarCodigo(txt); if (p && lector) $('#camUlt').textContent = `✔ ${p.nombre} · ${money(p.precio)}`;
+  }).catch(err => { cerrarCamara(); toast('No se pudo abrir la cámara. Revisa que Safari tenga permiso de usarla. (' + (err && err.message || err) + ')', 6000); });
+}
+function cerrarCamara() {
+  const ov = $('#camara'); if (ov) ov.classList.add('hidden');
+  if ($('#camUlt')) $('#camUlt').textContent = '';
+  if (lector) {
+    const l = lector; lector = null;
+    try { l.stop().then(() => l.clear()).catch(() => { }); } catch { try { l.clear(); } catch { } }
+  }
+}
+$('#btnCam').onclick = () => abrirCamara(codigoLeido, true);
+$('#camCerrar').onclick = cerrarCamara;
 
 /* ================= INICIO ================= */
 (async function init() {
