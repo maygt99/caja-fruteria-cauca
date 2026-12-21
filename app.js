@@ -1,6 +1,6 @@
 /* Caja Frutería Cauca — punto de venta sencillo, funciona sin internet */
 'use strict';
-const VERSION = '1.3.0';
+const VERSION = '1.3.2';
 const UNIDADES = ['pieza', 'kg', 'manojo', 'paquete'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -881,16 +881,20 @@ function elegirParaCodigo(c) {
 })();
 
 // Cámara del iPad / celular
-let lector = null, lectorCont = false, ultCod = '', ultCodT = 0;
+let lector = null, lectorCont = false, ultCod = '', ultCodT = 0, onCodCam = null;
 function abrirCamara(onCodigo, continuo) {
   if (typeof Html5Qrcode === 'undefined') return toast('No se pudo cargar el lector de la cámara');
   cerrarCamara();
-  lectorCont = continuo;
-  const ov = $('#camara'); ov.classList.remove('hidden');
-  $('#camTxt').textContent = continuo ? 'Apunta al código. Cada producto que leas se agrega a la venta.' : 'Apunta al código del producto';
+  lectorCont = continuo; onCodCam = onCodigo;
+  const ov = $('#camara'); ov.classList.remove('hidden'); $('#camErr').textContent = ''; $('#lector').style.display = '';
+  $('#camTxt').textContent = continuo ? 'No hay que tocar nada: acerca el código a unos 15 cm, dentro del recuadro, y espera el bip. Cada producto se agrega solo. Toca Cerrar al terminar.' : 'Apunta al código del producto';
   const F = Html5QrcodeSupportedFormats;
   lector = new Html5Qrcode('lector', { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE], verbose: false });
-  lector.start({ facingMode: 'environment' }, { fps: 12, qrbox: (w, h) => ({ width: Math.min(w * 0.85, 420), height: Math.min(h * 0.45, 200) }) }, txt => {
+  // Más resolución y enfoque continuo: los códigos de barras de una línea necesitan más detalle que un QR.
+  lector.start({ facingMode: 'environment' }, {
+    fps: 15, qrbox: (w, h) => ({ width: Math.floor(w * 0.9), height: Math.floor(Math.min(h * 0.6, 260)) }), disableFlip: true,
+    videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }
+  }, txt => {
     const ahora = Date.now();
     // Si el mismo código sigue frente a la cámara no se vuelve a sumar: hay que retirarlo y volver a pasarlo.
     const sigueAhi = txt === ultCod && ahora - ultCodT < 1200;
@@ -899,7 +903,11 @@ function abrirCamara(onCodigo, continuo) {
     if (!lectorCont) { bip(true); cerrarCamara(); onCodigo(txt); return; }
     onCodigo(txt);
     const p = buscarCodigo(txt); if (p && lector) $('#camUlt').textContent = `✔ ${p.nombre} · ${money(p.precio)}`;
-  }).catch(err => { cerrarCamara(); toast('No se pudo abrir la cámara. Revisa que Safari tenga permiso de usarla. (' + (err && err.message || err) + ')', 6000); });
+  }).catch(err => {
+    const l = lector; lector = null; try { l && l.clear(); } catch { }
+    $('#lector').style.display = 'none';
+    $('#camErr').innerHTML = `No se pudo abrir la cámara en vivo.<br><small>${esc(String(err && err.message || err)).slice(0, 160)}</small><br>Usa el botón <b>📸 Tomar foto del código</b> de abajo.`;
+  });
 }
 function cerrarCamara() {
   const ov = $('#camara'); if (ov) ov.classList.add('hidden');
@@ -910,7 +918,32 @@ function cerrarCamara() {
   }
 }
 $('#btnCam').onclick = () => abrirCamara(codigoLeido, true);
+// Respaldo: tomar una foto del código (funciona aunque la cámara en vivo no abra)
+$('#camFoto').onclick = () => $('#fileFoto').click();
+$('#fileFoto').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const cb = onCodCam || codigoLeido, cont = lectorCont;
+  $('#camErr').textContent = 'Leyendo la foto…';
+  let txt = null;
+  try {
+    if (lector) { try { await lector.stop(); } catch { } try { lector.clear(); } catch { } lector = null; }
+    const F = Html5QrcodeSupportedFormats;
+    const tmp = new Html5Qrcode('lectorFoto', { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE], verbose: false });
+    txt = await tmp.scanFile(f, false); try { tmp.clear(); } catch { }
+  } catch { }
+  if (!txt) { bip(false); $('#camErr').textContent = 'No encontré un código en la foto. Toma la foto más de cerca, derecha y con buena luz.'; return; }
+  bip(true); $('#camErr').textContent = '';
+  if (!cont) { cerrarCamara(); cb(txt); return; }
+  cb(txt);
+  const p = buscarCodigo(txt); $('#camUlt').textContent = p ? `✔ ${p.nombre} · ${money(p.precio)}` : '';
+};
 $('#camCerrar').onclick = cerrarCamara;
+$('#camManual').onclick = () => {
+  const c = prompt('Escribe los números del código de barras'); if (!c) return;
+  const cb = onCodCam || codigoLeido, cont = lectorCont;
+  if (!cont) { cerrarCamara(); cb(c); return; }
+  cb(c); const p = buscarCodigo(c); $('#camUlt').textContent = p ? `✔ ${p.nombre} · ${money(p.precio)}` : '';
+};
 
 /* ================= INICIO ================= */
 (async function init() {

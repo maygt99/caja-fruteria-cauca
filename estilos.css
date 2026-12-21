@@ -191,3 +191,4 @@ tr.cancelada td{color:#aaa;text-decoration:line-through}
 .tabla-cat td input.codigo{width:140px;font-size:14px;padding:7px 8px}
 .fila-elegir{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:12px;border:1px solid var(--borde);background:#fff;border-radius:10px;margin-bottom:6px;cursor:pointer}
 .fila-elegir small{color:var(--suave)}
+.cam-err{color:var(--rojo);text-align:center;margin-top:8px;font-weight:600}
