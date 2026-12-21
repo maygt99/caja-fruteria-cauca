@@ -244,3 +244,6 @@ body>main.tab{margin-left:var(--lado)}
   .buscar-wrap input{font-size:16px;padding:12px}
   .buscador .btn{flex-shrink:0;padding:10px 12px}
 }
+/* Catálogo: buscador siempre visible */
+#tab-catalogo .fila-acciones{position:sticky;top:0;z-index:6;background:var(--fondo);padding:10px 0;margin-top:-10px;box-shadow:0 6px 10px -8px rgba(13,51,30,.25)}
+#tab-catalogo #buscarCat{font-size:17px;min-width:260px;border:2px solid #cfe3c4}

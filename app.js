@@ -1051,7 +1051,7 @@ $('#camManual').onclick = () => {
 };
 
 /* ================= ATAJOS DE TECLADO (PC) ================= */
-const ATAJOS = [['F1', 'Ir a Vender'], ['F2', 'Buscar producto'], ['F3', 'Producto que no está en lista'], ['F4', 'Cobrar'], ['F6', 'Ventas y corte de caja'], ['F7', 'Catálogo'], ['F8', 'Ajustes'], ['F9', 'Vaciar la venta actual'], ['F10', 'Ver esta lista de atajos'],
+const ATAJOS = [['F1', 'Ir a Vender'], ['F2', 'Buscar producto (en Vender o en Catálogo)'], ['F3', 'Producto que no está en lista'], ['F4', 'Cobrar'], ['F6', 'Ventas y corte de caja'], ['F7', 'Catálogo'], ['F8', 'Ajustes'], ['F9', 'Vaciar la venta actual'], ['F10', 'Ver esta lista de atajos'],
   ['↑ ↓', 'Moverse entre los resultados de la búsqueda'], ['Enter', 'Agregar el producto marcado / aceptar la ventana'], ['+  −', 'Sumar o restar 1 al último producto'], ['Supr', 'Quitar el último producto'], ['Esc', 'Cerrar la ventana o borrar la búsqueda'],
   ['E D T A B', 'Al cobrar: Efectivo, Dólares, Transferencia, App 1, App 2'], ['Números', 'Escribir importes y claves sin usar el ratón']];
 function verAtajos() {
@@ -1084,7 +1084,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   const fn = {
-    F1: () => irTab('vender'), F2: () => { irTab('vender'); const b = $('#buscar'); b.focus(); b.select(); },
+    F1: () => irTab('vender'), F2: () => { const enCat = $('#tab-catalogo').classList.contains('active'); if (!enCat) irTab('vender'); const b = $(enCat ? '#buscarCat' : '#buscar'); b.focus(); b.select(); },
     F3: () => { irTab('vender'); window.productoLibre(); }, F4: () => { irTab('vender'); if (carrito.length) abrirCobro(true); else toast('No hay productos en la venta'); },
     F6: () => irTab('ventas'), F7: () => irTab('catalogo'), F8: () => irTab('ajustes'),
     F9: () => { irTab('vender'); $('#btnVaciar').click(); }, F10: verAtajos
