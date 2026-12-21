@@ -15,36 +15,38 @@
 <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
-<header class="top">
+<aside class="top lateral">
   <div class="brand"><img src="logo-blanco.png" alt="Frutería &amp; Abarrotes Cauca"><span id="nombreTienda" class="sr">Frutería Cauca</span></div>
   <nav class="tabs">
-    <button data-tab="vender" class="active"><span class="ic">🛒</span>Vender</button>
-    <button data-tab="ventas"><span class="ic">📊</span>Ventas</button>
-    <button data-tab="catalogo"><span class="ic">📋</span>Catálogo</button>
-    <button data-tab="ajustes"><span class="ic">⚙️</span>Ajustes</button>
+    <button data-tab="vender" class="active"><span class="ic">🛒</span><span class="tx">Vender</span><kbd>F1</kbd></button>
+    <button data-tab="ventas"><span class="ic">📊</span><span class="tx">Ventas</span><kbd>F6</kbd></button>
+    <button data-tab="catalogo"><span class="ic">📋</span><span class="tx">Catálogo</span><kbd>F7</kbd></button>
+    <button data-tab="ajustes"><span class="ic">⚙️</span><span class="tx">Ajustes</span><kbd>F8</kbd></button>
   </nav>
-</header>
+  <button class="atajos-btn" id="btnAtajos"><span class="ic">⌨️</span><span class="tx">Atajos</span><kbd>F10</kbd></button>
+</aside>
 
 <!-- ============ VENDER ============ -->
 <main id="tab-vender" class="tab active">
   <section class="productos">
     <div class="buscador">
-      <input id="buscar" type="search" placeholder="🔍 Buscar o escanear código…" autocomplete="off">
-      <button id="btnCam" class="btn ok" title="Escanear con la cámara">📷 Escanear</button>
-      <button id="btnLibre" class="btn sec">➕ No está en lista</button>
+      <div class="buscar-wrap"><input id="buscar" type="search" placeholder="🔍 Buscar producto o escanear código…" autocomplete="off"><kbd>F2</kbd></div>
+      <button id="btnCam" class="btn ok" title="Escanear con la cámara">📷 <span class="tx">Escanear</span></button>
+      <button id="btnLibre" class="btn sec">➕ <span class="tx">No está en lista</span> <kbd>F3</kbd></button>
     </div>
     <div id="cats" class="cats"></div>
+    <div id="gridTitulo" class="grid-titulo"></div>
     <div id="grid" class="grid"></div>
   </section>
   <aside class="carrito" id="carrito">
     <div class="carrito-head">
       <h2>Venta actual</h2>
-      <button id="btnVaciar" class="btn link">Vaciar</button>
+      <button id="btnVaciar" class="btn link">Vaciar <kbd>F9</kbd></button>
     </div>
     <div id="lineas" class="lineas"></div>
     <div class="total-box">
       <div class="total-row"><span>TOTAL</span><span id="total">$0.00</span></div>
-      <button id="btnCobrar" class="btn big ok" disabled>💵 COBRAR</button>
+      <button id="btnCobrar" class="btn big ok" disabled>💵 COBRAR <kbd>F4</kbd></button>
     </div>
   </aside>
   <div class="barra-movil" id="barraMovil">

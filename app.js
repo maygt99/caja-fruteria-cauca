@@ -1,6 +1,6 @@
 /* Caja Frutería Cauca — punto de venta sencillo, funciona sin internet */
 'use strict';
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const UNIDADES = ['pieza', 'kg', 'manojo', 'paquete'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -72,8 +72,9 @@ function toast(msg, ms = 2200) {
   const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add('hidden'), ms);
 }
-function abrirModal(html) { $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); }
-function cerrarModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; }
+function abrirModal(html) { modalTeclas = null; $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); }
+let modalTeclas = null; // atajos propios de la ventana abierta
+function cerrarModal() { $('#modal').classList.add('hidden'); $('#modalBox').innerHTML = ''; modalTeclas = null; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') cerrarModal(); });
 function confirmar(msg, onSi, txtSi = 'Sí') {
   abrirModal(`<h2>${esc(msg)}</h2><div class="acciones-modal"><button class="btn sec" id="cNo">No</button><button class="btn danger" id="cSi">${esc(txtSi)}</button></div>`);
@@ -118,15 +119,24 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
 });
 
 /* ================= VENDER ================= */
-let catActiva = 'Todos';
+const MAS = '⭐ Más vendidos';
+let catActiva = MAS, selIdx = 0, listaVisible = [];
 let carrito = []; // {pid,nombre,categoria,unidad,cantidad,precio,importe,porImporte}
 
 function renderCats() {
-  const cs = ['Todos', ...categorias()];
-  if (!cs.includes(catActiva)) catActiva = 'Todos';
+  const cs = [MAS, 'Todos', ...categorias()];
+  if (!cs.includes(catActiva)) catActiva = MAS;
   $('#cats').innerHTML = cs.map(c => `<button class="${c === catActiva ? 'active' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('');
 }
-$('#cats').onclick = e => { const b = e.target.closest('button'); if (!b) return; catActiva = b.dataset.c; renderCats(); renderGrid(); };
+$('#cats').onclick = e => { const b = e.target.closest('button'); if (!b) return; catActiva = b.dataset.c; $('#buscar').value = ''; renderCats(); renderGrid(); };
+// Los más vendidos de los últimos 30 días (por número de veces vendido). Si hay pocos, se completan con frutas y verduras.
+function masVendidos(n = 24) {
+  const desde = Date.now() - 30 * 864e5, cuenta = {};
+  ventas.forEach(v => { if (!v.cancelada && v.ts >= desde) v.items.forEach(i => { cuenta[i.pid] = (cuenta[i.pid] || 0) + 1; }); });
+  const top = catalogo.filter(p => cuenta[p.id]).sort((a, b) => cuenta[b.id] - cuenta[a.id]).slice(0, n);
+  const relleno = catalogo.filter(p => !cuenta[p.id] && (p.categoria === 'Frutas' || p.categoria === 'Verduras'));
+  return { lista: top.concat(relleno).slice(0, n), conVentas: top.length };
+}
 
 const COLORES_CAT = ['#e8f5e9', '#fff3e0', '#fce4ec', '#fffde7', '#e3f2fd', '#f3e5f5', '#e0f7fa', '#fbe9e7'];
 function colorCat(c) { const i = categorias().indexOf(c); return COLORES_CAT[(i < 0 ? 0 : i) % COLORES_CAT.length]; }
@@ -134,15 +144,23 @@ function renderGrid() {
   const q = norm($('#buscar').value);
   let lista = catalogo;
   const qc = normCod(q);
-  if (q) lista = lista.filter(p => q.split(/\s+/).every(w => norm(p.nombre).includes(w) || norm(p.categoria).includes(w)) || (qc.length >= 3 && p.codigo && normCod(p.codigo).includes(qc)));
-  else if (catActiva !== 'Todos') lista = lista.filter(p => p.categoria === catActiva);
-  $('#grid').innerHTML = lista.length ? lista.map(p => `
-    <button class="prod ${p.unidad === 'kg' ? 'kg' : ''}" data-id="${esc(p.id)}" style="background:${colorCat(p.categoria)}">
+  let titulo;
+  if (q) {
+    lista = lista.filter(p => q.split(/\s+/).every(w => norm(p.nombre).includes(w) || norm(p.categoria).includes(w)) || (qc.length >= 3 && p.codigo && normCod(p.codigo).includes(qc)));
+    titulo = `${lista.length} resultado${lista.length === 1 ? '' : 's'} · usa ↑ ↓ y Enter para agregar`;
+  } else if (catActiva === MAS) {
+    const m = masVendidos(); lista = m.lista;
+    titulo = m.conVentas ? 'Lo más vendido en los últimos 30 días' : 'Todavía no hay ventas: se muestran frutas y verduras. Aquí aparecerá lo más vendido.';
+  } else { if (catActiva !== 'Todos') lista = lista.filter(p => p.categoria === catActiva); titulo = `${catActiva} · ${lista.length} productos`; }
+  listaVisible = lista; if (selIdx >= lista.length) selIdx = 0;
+  $('#gridTitulo').textContent = titulo;
+  $('#grid').innerHTML = lista.length ? lista.map((p, i) => `
+    <button class="prod ${p.unidad === 'kg' ? 'kg' : ''} ${q && i === selIdx ? 'sel' : ''}" data-id="${esc(p.id)}" style="background:${colorCat(p.categoria)}">
       <span class="n">${esc(p.nombre)}</span>
       <span class="p">${money(p.precio)}/${unidadTxt(p.unidad)}</span>
     </button>`).join('') : `<div class="vacio">No encontré ese producto.<br><br><button class="btn sec" onclick="productoLibre()">➕ Venderlo como producto no listado</button></div>`;
 }
-$('#buscar').addEventListener('input', renderGrid);
+$('#buscar').addEventListener('input', () => { selIdx = 0; renderGrid(); });
 $('#grid').onclick = e => {
   const b = e.target.closest('.prod'); if (!b) return;
   const p = catalogo.find(x => x.id === b.dataset.id); if (!p) return;
@@ -191,6 +209,10 @@ function pedirImporte(p, lineaExistente) {
     $('#mKg').textContent = n > 0 && p.precio > 0 ? `≈ ${(n / p.precio).toFixed(3)} kg` : '';
   }
   pintar(); t.bind();
+  modalTeclas = e => {
+    if (/^[0-9.]$/.test(e.key) || e.key === 'Backspace') { const k = e.key === 'Backspace' ? '⌫' : e.key; $(`#modalBox .teclado [data-k="${k}"]`).click(); return true; }
+    return false;
+  };
   $('#modalBox .rapidos').onclick = e => { const r = e.target.dataset.r; if (r) { val = r; pintar(); } };
   $('#mCancel').onclick = cerrarModal;
   $('#mOk').onclick = () => {
@@ -292,18 +314,18 @@ function nuevoId() { return 'u' + Date.now().toString(36) + Math.random().toStri
 
 /* ---------------- COBRAR ---------------- */
 $('#btnCobrar').onclick = $('#btnCobrarMovil').onclick = () => { if (carrito.length) abrirCobro(); };
-function abrirCobro() {
+function abrirCobro(conTeclado) {
   const total = totalCarrito();
   let pagos = []; // {metodo, monto (pesos) | usd}
   let activo = -1;
   abrirModal(`<h2>Cobrar ${money(total)}</h2>
     <div class="sub">Toca cómo paga el cliente. Puedes combinar varias formas de pago.</div>
     <div class="metodos">
-      <button data-m="efectivo">💵 Efectivo</button>
-      <button data-m="dolares">💲 Dólares</button>
-      <button data-m="transferencia">🏦 Transferencia</button>
-      <button data-m="app1">💳 ${esc(ajustes.app1)}</button>
-      <button data-m="app2">💳 ${esc(ajustes.app2)}</button>
+      <button data-m="efectivo">💵 Efectivo <kbd>E</kbd></button>
+      <button data-m="dolares">💲 Dólares <kbd>D</kbd></button>
+      <button data-m="transferencia">🏦 Transferencia <kbd>T</kbd></button>
+      <button data-m="app1">💳 ${esc(ajustes.app1)} <kbd>A</kbd></button>
+      <button data-m="app2">💳 ${esc(ajustes.app2)} <kbd>B</kbd></button>
     </div>
     <div id="pagos"></div>
     <div id="rapidosEf" class="rapidos" style="display:none"></div>
@@ -366,6 +388,12 @@ function abrirCobro() {
     activo = pagos.indexOf(p); pintarPagos();
     const inp = $(`#pagos input[data-i="${activo}"]`); if (inp) { inp.focus(); inp.select(); }
   };
+  // Atajos: E efectivo, D dólares, T transferencia, A app 1, B app 2; Enter termina la venta.
+  modalTeclas = e => {
+    const m = { e: 'efectivo', d: 'dolares', t: 'transferencia', a: 'app1', b: 'app2' }[e.key.toLowerCase()];
+    if (m && !e.ctrlKey && !e.metaKey && !e.altKey) { $(`#modalBox .metodos [data-m="${m}"]`).click(); return true; }
+    return false;
+  };
   $('#pagos').onclick = e => { const x = e.target.dataset.x; if (x !== undefined) { pagos.splice(+x, 1); activo = -1; pintarPagos(); } };
   $('#pCancel').onclick = cerrarModal;
   $('#pOk').onclick = async () => {
@@ -382,6 +410,7 @@ function abrirCobro() {
     ventaTerminada(venta);
   };
   pintarPagos();
+  if (conTeclado) $('#modalBox .metodos [data-m="efectivo"]').click();
 }
 
 function ventaTerminada(v) {
@@ -1020,6 +1049,65 @@ $('#camManual').onclick = () => {
   if (!lectorCont) { cerrarCamara(); cb(c); return; }
   cb(c); const p = buscarCodigo(c); $('#camUlt').textContent = p ? `✔ ${p.nombre} · ${money(p.precio)}` : '';
 };
+
+/* ================= ATAJOS DE TECLADO (PC) ================= */
+const ATAJOS = [['F1', 'Ir a Vender'], ['F2', 'Buscar producto'], ['F3', 'Producto que no está en lista'], ['F4', 'Cobrar'], ['F6', 'Ventas y corte de caja'], ['F7', 'Catálogo'], ['F8', 'Ajustes'], ['F9', 'Vaciar la venta actual'], ['F10', 'Ver esta lista de atajos'],
+  ['↑ ↓', 'Moverse entre los resultados de la búsqueda'], ['Enter', 'Agregar el producto marcado / aceptar la ventana'], ['+  −', 'Sumar o restar 1 al último producto'], ['Supr', 'Quitar el último producto'], ['Esc', 'Cerrar la ventana o borrar la búsqueda'],
+  ['E D T A B', 'Al cobrar: Efectivo, Dólares, Transferencia, App 1, App 2'], ['Números', 'Escribir importes y claves sin usar el ratón']];
+function verAtajos() {
+  abrirModal(`<h2>⌨️ Atajos de teclado</h2><table class="tabla-atajos">${ATAJOS.map(([k, d]) => `<tr><td><kbd>${k}</kbd></td><td>${d}</td></tr>`).join('')}</table>
+    <div class="acciones-modal"><button class="btn ok" id="atOk">Entendido</button></div>`);
+  $('#atOk').onclick = cerrarModal;
+}
+$('#btnAtajos').onclick = verAtajos;
+const irTab = t => $(`.tabs button[data-tab="${t}"]`).click();
+const visible = sel => { const el = $(sel); return el && !el.classList.contains('hidden'); };
+document.addEventListener('keydown', e => {
+  if (e.defaultPrevented) return;
+  const k = e.key, t = e.target, enInput = t.matches && t.matches('input,select,textarea');
+  // Candado (PIN o clave): se puede teclear
+  if (visible('#candado')) {
+    if (/^[0-9]$/.test(k)) { $(`#pinTec [data-k="${k}"]`).click(); e.preventDefault(); }
+    else if (k === 'Backspace') { $('#pinTec [data-k="⌫"]').click(); e.preventDefault(); }
+    else if (k === 'Escape' && $('#pinCancel').style.display !== 'none') $('#pinCancel').click();
+    return;
+  }
+  if (visible('#camara')) { if (k === 'Escape') { cerrarCamara(); e.preventDefault(); } return; }
+  if (visible('#modal')) {
+    if (modalTeclas && !(enInput && t.type !== 'number' && /^[a-z]$/i.test(k)) && modalTeclas(e)) { e.preventDefault(); return; }
+    if (k === 'Escape') { cerrarModal(); e.preventDefault(); return; }
+    if (k === 'Enter' && !(t.tagName === 'BUTTON')) {
+      const ok = [...document.querySelectorAll('#modalBox .acciones-modal .btn.ok, #modalBox #cSi')].filter(b => !b.disabled).pop();
+      if (ok) { e.preventDefault(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); setTimeout(() => ok.click(), 0); }
+    }
+    if (k === 'F10') { e.preventDefault(); }
+    return;
+  }
+  const fn = {
+    F1: () => irTab('vender'), F2: () => { irTab('vender'); const b = $('#buscar'); b.focus(); b.select(); },
+    F3: () => { irTab('vender'); window.productoLibre(); }, F4: () => { irTab('vender'); if (carrito.length) abrirCobro(true); else toast('No hay productos en la venta'); },
+    F6: () => irTab('ventas'), F7: () => irTab('catalogo'), F8: () => irTab('ajustes'),
+    F9: () => { irTab('vender'); $('#btnVaciar').click(); }, F10: verAtajos
+  }[k];
+  if (fn) { e.preventDefault(); fn(); return; }
+  if (!$('#tab-vender').classList.contains('active')) return;
+  const buscando = t.id === 'buscar' && t.value.trim();
+  if ((k === 'ArrowDown' || k === 'ArrowUp') && buscando && listaVisible.length) {
+    e.preventDefault(); selIdx = (selIdx + (k === 'ArrowDown' ? 1 : -1) + listaVisible.length) % listaVisible.length; renderGrid();
+    const sel = $('#grid .prod.sel'); if (sel) sel.scrollIntoView({ block: 'nearest' }); return;
+  }
+  if (k === 'Enter' && buscando) {
+    e.preventDefault(); const p = listaVisible[selIdx]; if (!p) return;
+    if (p.unidad === 'kg') pedirImporte(p); else agregar(p, 1); selIdx = 0; return;
+  }
+  if (k === 'Escape' && t.id === 'buscar') { t.value = ''; selIdx = 0; renderGrid(); return; }
+  if (enInput) return;
+  const ult = carrito[carrito.length - 1]; if (!ult) return;
+  const i = carrito.length - 1;
+  if (k === '+' && !ult.porImporte) { e.preventDefault(); $(`#lineas [data-mas="${i}"]`).click(); }
+  else if (k === '-' && !ult.porImporte) { e.preventDefault(); $(`#lineas [data-menos="${i}"]`).click(); }
+  else if (k === 'Delete') { e.preventDefault(); $(`#lineas [data-quitar="${i}"]`).click(); }
+});
 
 /* ================= INICIO ================= */
 (async function init() {
