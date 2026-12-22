@@ -1,6 +1,6 @@
 /* Caja Frutería Cauca — punto de venta sencillo, funciona sin internet */
 'use strict';
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 const UNIDADES = ['pieza', 'kg', 'manojo', 'paquete'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -152,6 +152,7 @@ function renderGrid() {
     const m = masVendidos(); lista = m.lista;
     titulo = m.conVentas ? 'Lo más vendido en los últimos 30 días' : 'Todavía no hay ventas: se muestran frutas y verduras. Aquí aparecerá lo más vendido.';
   } else { if (catActiva !== 'Todos') lista = lista.filter(p => p.categoria === catActiva); titulo = `${catActiva} · ${lista.length} productos`; }
+  lista = [...lista].sort((x, y) => x.nombre.localeCompare(y.nombre, 'es', { sensitivity: 'base' })); // orden alfabético
   listaVisible = lista; if (selIdx >= lista.length) selIdx = 0;
   $('#gridTitulo').textContent = titulo;
   $('#grid').innerHTML = lista.length ? lista.map((p, i) => `

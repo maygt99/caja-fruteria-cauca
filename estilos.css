@@ -257,3 +257,9 @@ body>main.tab{margin-left:var(--lado)}
 .lateral kbd{background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3)}
 .carrito{border-left:1px solid #e3e9e0}
 .prod{border:1px solid rgba(13,51,30,.08)}
+/* Tarjetas de producto: verde oscuro (opción H2 elegida por Mayra) */
+.prod{background:linear-gradient(160deg,#2e7d32,#1b5e20)!important;border:0!important;box-shadow:0 4px 10px rgba(13,51,30,.25)}
+.prod .n{color:#fff}
+.prod .p{color:#ffc94d}
+.prod.kg{border-left:6px solid var(--naranja)!important}
+.prod:active{background:#14421a!important}
